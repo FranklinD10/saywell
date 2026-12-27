@@ -6,3 +6,12 @@ DerivedData/
 *.ipa
 xcuserdata/
 .DS_Store
+
+# written by the project generator and the scripts
+App/Info.plist
+Keyboard/Info.plist
+*.entitlements
+Tests.xcresult
+pictures/
+*.log
+Payload/

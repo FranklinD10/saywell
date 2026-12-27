@@ -1,0 +1,643 @@
+import DictationCore
+import SwiftUI
+
+/// The first-run flow, one screen per step.
+struct OnboardingView: View {
+    let model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pages) private var pages
+
+    private var onboarding: OnboardingModel { model.onboarding }
+
+    /// The column's width on an unfolded iPhone: about what the closed one gives it.
+    private static let columnWidth: CGFloat = 400
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            Group {
+                switch onboarding.step {
+                case .welcome: WelcomeStep(onboarding: onboarding)
+                case .whatItDoes: WhatItDoesStep(onboarding: onboarding)
+                case .microphone: MicrophoneStep(onboarding: onboarding)
+                case .firstDictation: FirstDictationStep(model: model)
+                case .keyboardSetup: KeyboardSetupStep(onboarding: onboarding)
+                case .keyboardPractice: KeyboardPracticeStep(onboarding: onboarding)
+                case .model: EmptyView()
+                case .done: DoneStep(onboarding: onboarding)
+                }
+            }
+            .id(onboarding.step)
+            .transition(
+                reduceMotion
+                    ? .opacity
+                    : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(x: 28)),
+                        removal: .opacity.combined(with: .offset(x: -28))))
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+        // An unfolded iPhone keeps the one column, in the middle of the glass.
+        .frame(width: pages == nil ? nil : Self.columnWidth)
+        .frame(width: pages.map { CGFloat($0.leftFrame + $0.rightFrame) })
+        .background(Theme.background.ignoresSafeArea())
+        .animation(.snappy(duration: 0.32), value: onboarding.step)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { onboarding.refresh() }
+        }
+    }
+
+    /// Back, how far along, and Skip. Empty on the welcome and done screens.
+    private var topBar: some View {
+        HStack(spacing: 14) {
+            if onboarding.flow.canGoBack {
+                Button {
+                    onboarding.back()
+                } label: {
+                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                        .frame(width: 36, height: 36)
+                        .background(Theme.surface, in: Circle())
+                }
+                .accessibilityLabel("Back")
+            }
+            if let progress = onboarding.flow.progress {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.hairline)
+                        Capsule().fill(Theme.accent).frame(width: proxy.size.width * progress)
+                    }
+                }
+                .frame(height: 4)
+                .accessibilityLabel("Setup progress")
+                .accessibilityValue("\(Int(progress * 100)) percent")
+            } else {
+                Spacer()
+            }
+            if onboarding.flow.canSkip {
+                Button("Skip") { onboarding.skip() }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+                    .accessibilityIdentifier("onboardingSkip")
+            }
+        }
+        .foregroundStyle(Theme.text)
+        .frame(height: 44)
+        .padding(.bottom, 8)
+    }
+}
+
+// MARK: Shared pieces
+
+/// A step's heading in the serif, as on the home screen: plain words, then an orange italic
+/// phrase.
+private struct StepTitle: View {
+    let title: String
+    var accent: String?
+    var detail: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            (Text(title).foregroundStyle(Theme.text)
+                + Text(accent.map { " " + $0 } ?? "").italic().foregroundStyle(Theme.accentText))
+                .font(Theme.display(34))
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail {
+                Text(detail)
+                    .font(.body)
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+    }
+}
+
+/// Short reassurances with an icon each, in one card.
+private struct FactList: View {
+    let facts: [(symbol: String, text: String)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(facts.enumerated()), id: \.offset) { index, fact in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Image(systemName: fact.symbol)
+                        .foregroundStyle(Theme.accentText)
+                        .frame(width: 22)
+                    Text(fact.text)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+                if index < facts.count - 1 {
+                    Divider().overlay(Theme.hairline).padding(.leading, 48)
+                }
+            }
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.hairline))
+    }
+}
+
+struct PrimaryButton: View {
+    let title: String
+    var systemImage: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let systemImage { Image(systemName: systemImage) }
+                Text(title)
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+            .background(Theme.accent, in: Capsule())
+            .foregroundStyle(Theme.onAccent)
+        }
+        .accessibilityIdentifier("onboardingPrimary")
+    }
+}
+
+private struct QuietButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        // Same size as the main button's label, so the pair reads as one group.
+        Button(title, action: action)
+            .font(.headline.weight(.medium))
+            .foregroundStyle(Theme.secondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.top, 14)
+    }
+}
+
+private struct Card<Content: View>: View {
+    var label: String?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let label {
+                Text(label.uppercased())
+                    .font(.caption2.weight(.semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(Theme.secondary)
+            }
+            content
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+// MARK: Steps
+
+private struct WelcomeStep: View {
+    let onboarding: OnboardingModel
+    @State private var bars = false
+    @State private var name = false
+    @State private var rest = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            // The mark never moves: everything else arrives around it.
+            BarsMark(height: 132, shown: bars)
+            wordmark.padding(.top, 18)
+            Spacer()
+            VStack(spacing: 10) {
+                (Text("Your voice,\n").foregroundStyle(Theme.text)
+                    + Text("typed.").italic().foregroundStyle(Theme.accentText))
+                    .font(Theme.display(32))
+                    .multilineTextAlignment(.center)
+                Text("Typed into any app. All on this iPad.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity)
+            .opacity(rest ? 1 : 0)
+            .offset(y: rest || reduceMotion ? 0 : 10)
+            .padding(.bottom, 28)
+            PrimaryButton(title: "Get started") { onboarding.advance() }
+                .opacity(rest ? 1 : 0)
+        }
+        .task {
+            bars = true
+            try? await Task.sleep(for: .milliseconds(750))
+            name = true
+            try? await Task.sleep(for: .milliseconds(1100))
+            withAnimation(.easeOut(duration: 0.5)) { rest = true }
+        }
+    }
+
+    /// "Saywell", arriving one letter at a time: each fades up out of a blur.
+    private var wordmark: some View {
+        HStack(spacing: -0.5) {
+            ForEach(Array("Saywell".enumerated()), id: \.offset) { index, letter in
+                Text(String(letter))
+                    .opacity(name ? 1 : 0)
+                    .blur(radius: name || reduceMotion ? 0 : 7)
+                    .offset(y: name || reduceMotion ? 0 : 10)
+                    .animation(.easeOut(duration: 0.55).delay(Double(index) * 0.08), value: name)
+            }
+        }
+        .font(.system(size: 44, weight: .bold))
+        .foregroundStyle(Theme.text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Saywell")
+    }
+}
+
+private struct WhatItDoesStep: View {
+    let onboarding: OnboardingModel
+    @State private var dropped = false
+
+    @State private var tidied = false
+
+    private static let cleaned = "So I'm running ten minutes late, start without me."
+    private static let marks = DroppedWords.mark(
+        raw: "um, so I'm I'm running like ten minutes late, uh start without me", cleaned: cleaned)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StepTitle(
+                title: "Say it the way",
+                accent: "you'd say it.",
+                detail: "Saywell keeps your words and drops the ums and the stumbles.")
+            Spacer()
+            Card(label: dropped ? "What Saywell types" : "What you said") {
+                ZStack(alignment: .topLeading) {
+                    // The words fall away first, then the tidied sentence takes their place.
+                    FillerDrop(marks: Self.marks, dropped: dropped, font: Theme.display(24)).opacity(tidied ? 0 : 1)
+                    Text(Self.cleaned).font(Theme.display(24)).foregroundStyle(Theme.text).opacity(tidied ? 1 : 0)
+                }
+                .frame(minHeight: 120, alignment: .top)
+                .animation(.easeInOut(duration: 0.3), value: tidied)
+            }
+            Spacer()
+            Label("Your voice never leaves your iPad.", systemImage: "lock.fill")
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondary)
+                .padding(.bottom, 20)
+            PrimaryButton(title: "Next") { onboarding.advance() }
+        }
+        .task {
+            // Loops: the messy sentence, the fillers falling away, a pause on the clean one.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(1700))
+                dropped = true
+                try? await Task.sleep(for: .milliseconds(650))
+                tidied = true
+                try? await Task.sleep(for: .milliseconds(2400))
+                tidied = false
+                dropped = false
+            }
+        }
+    }
+}
+
+private struct MicrophoneStep: View {
+    let onboarding: OnboardingModel
+    @State private var asked = false
+    @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StepTitle(title: "Saywell needs your", accent: "microphone.")
+            Spacer()
+            ZStack {
+                Circle().stroke(Theme.accent.opacity(0.35), lineWidth: 2)
+                    .frame(width: 132, height: 132)
+                    .scaleEffect(pulse ? 1.25 : 0.9)
+                    .opacity(pulse ? 0 : 1)
+                Circle().fill(Theme.accent).frame(width: 96, height: 96)
+                Image(systemName: "mic.fill").font(.system(size: 38)).foregroundStyle(Theme.onAccent)
+            }
+            .accessibilityHidden(true)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) { pulse = true }
+            }
+            Spacer()
+            FactList(facts: [
+                ("ipad", "Apple's speech model turns your voice into text on this iPad."),
+                ("icloud.slash", "The audio is never uploaded, and nothing is sent anywhere."),
+                ("clock.arrow.circlepath", "Recordings made in the app are deleted after 7 days."),
+            ])
+            .padding(.bottom, 20)
+            if asked, !onboarding.microphoneGranted {
+                Text("The microphone is off for Saywell. Turn it on in Settings to carry on.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 16)
+                PrimaryButton(title: "Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            } else {
+                PrimaryButton(title: onboarding.microphoneGranted ? "Continue" : "Allow microphone") {
+                    Task {
+                        await onboarding.requestMicrophone()
+                        asked = true
+                    }
+                }
+            }
+        }
+        .onChange(of: onboarding.microphoneGranted) { _, granted in
+            // Granted in Settings after a refusal: carry on without another tap.
+            if granted, asked { onboarding.advance() }
+        }
+    }
+}
+
+private struct FirstDictationStep: View {
+    let model: AppModel
+    @State private var dropped = false
+    @State private var tidied = false
+
+    private var session: DictationSession { model.session }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StepTitle(title: title.plain, accent: title.accent, detail: detail)
+            Spacer()
+            content
+            Spacer()
+            control
+        }
+        .onChange(of: session.state) { _, state in
+            guard case .done = state else {
+                dropped = false
+                tidied = false
+                return
+            }
+            // The removed words fall away, then the tidied text takes their place.
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                dropped = true
+                try? await Task.sleep(for: .milliseconds(800))
+                tidied = true
+            }
+        }
+        .onDisappear {
+            if case .recording = session.state { model.stopDictation() }
+        }
+    }
+
+    private var title: (plain: String, accent: String?) {
+        if case .done = session.state { return ("That's", "it.") }
+        return ("Try it.", "Say anything.")
+    }
+
+    private var detail: String {
+        switch session.state {
+        case .done: "It's on your clipboard too, ready to paste."
+        case .recording: "Tap the button again when you're done."
+        case .starting, .cleaning: "One moment."
+        default: "Tap the mic and talk for a few seconds. Ums are welcome."
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch session.state {
+        case .recording(let partial, _):
+            VStack(spacing: 22) {
+                LevelDots(level: model.micLevel, color: Theme.accent)
+                Text(partial.isEmpty ? "Listening…" : partial)
+                    .font(Theme.display(24))
+                    .foregroundStyle(partial.isEmpty ? Theme.secondary : Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(6)
+                    .truncationMode(.head)
+            }
+        case .cleaning(let raw, _):
+            Card(label: "Tidying up") {
+                Text(raw).font(Theme.display(22)).foregroundStyle(Theme.secondary)
+            }
+        case .done(let dictation):
+            Card(label: "Saywell typed") {
+                if let cleaned = dictation.cleanedText, !tidied {
+                    FillerDrop(
+                        marks: DroppedWords.mark(raw: dictation.rawText, cleaned: cleaned), dropped: dropped,
+                        font: Theme.display(22))
+                } else {
+                    Text(dictation.bestText).font(Theme.display(22)).foregroundStyle(Theme.text)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.3), value: tidied)
+        case .empty:
+            Text("Didn't catch anything. Try once more.").foregroundStyle(Theme.secondary)
+        case .failed(let message):
+            Text(message).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+        default:
+            // Something to say, for anyone stuck for words.
+            Card(label: "Try saying") {
+                Text("“Um, so I’m, I’m running like ten minutes late, uh, start without me.”")
+                    .font(Theme.display(22).italic())
+                    .foregroundStyle(Theme.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var control: some View {
+        switch session.state {
+        case .done:
+            PrimaryButton(title: "Next") { model.onboarding.advance() }
+            QuietButton(title: "Try again") { model.startDictation() }
+        case .recording:
+            micButton(systemImage: "stop.fill", label: "Stop") { model.stopDictation() }
+        case .starting, .cleaning:
+            micButton(systemImage: "mic.fill", label: "Working") {}.disabled(true).opacity(0.4)
+        default:
+            micButton(systemImage: "mic.fill", label: "Start dictation") { model.startDictation() }
+        }
+    }
+
+    private func micButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 30))
+                .foregroundStyle(Theme.onAccent)
+                .frame(width: 84, height: 84)
+                .background(Theme.accent, in: Circle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("onboardingMic")
+        .padding(.bottom, 12)
+    }
+}
+
+private struct KeyboardSetupStep: View {
+    let onboarding: OnboardingModel
+    /// True once the user has been to Settings and come back.
+    @State private var wentToSettings = false
+    @State private var added = false
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StepTitle(
+                title: added ? "Keyboard" : "Add the Saywell",
+                accent: added ? "added." : "keyboard.",
+                detail: added
+                    ? "One more step: try it."
+                    : "So you can dictate in WhatsApp, Messages and everywhere else.")
+            Spacer(minLength: 16)
+            if added {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 84))
+                    .foregroundStyle(Theme.accentText)
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                FactList(facts: [
+                    ("1.circle.fill", "In Settings, tap Keyboards."),
+                    ("2.circle.fill", "Turn on Saywell."),
+                    ("3.circle.fill", "Turn on Allow Full Access, then tap Allow."),
+                    ("4.circle.fill", "Come back here."),
+                ])
+                FactList(facts: [
+                    ("lock.fill", "Full Access lets the keyboard use the microphone and your dictionary. Nothing you type or say is sent anywhere, unless you turn on Gemini.")
+                ])
+                .padding(.top, 12)
+            }
+            Spacer(minLength: 16)
+            if !added {
+                PrimaryButton(title: wentToSettings ? "Open Settings again" : "Open Settings") {
+                    wentToSettings = true
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                if wentToSettings {
+                    QuietButton(title: "I've turned it on") { onboarding.confirmKeyboard() }
+                }
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.7), value: added)
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, wentToSettings else { return }
+            onboarding.refresh()
+            if onboarding.keyboardEnabled {
+                added = true
+                Task {
+                    try? await Task.sleep(for: .milliseconds(1300))
+                    onboarding.advance()
+                }
+            }
+        }
+    }
+}
+
+private struct KeyboardPracticeStep: View {
+    let onboarding: OnboardingModel
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var dictated: Bool { text.split(separator: " ").count >= 2 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StepTitle(
+                title: dictated ? "You're" : "Now try the",
+                accent: dictated ? "dictating." : "keyboard.",
+                detail: dictated ? "That works the same in every app." : nil)
+            VStack(alignment: .leading, spacing: 12) {
+                row(done: onboarding.keyboardOnScreen || dictated) {
+                    Text("Hold \(Image(systemName: "globe")) on the keyboard and pick Saywell")
+                }
+                row(done: dictated) {
+                    Text("Tap \(Image(systemName: "mic.fill")), say something, then \(Image(systemName: "checkmark"))")
+                }
+            }
+            .padding(.top, 18)
+            TextField("Your message appears here", text: $text, axis: .vertical)
+                .focused($focused)
+                .font(.title3)
+                .lineLimit(2...5)
+                .padding(16)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .foregroundStyle(Theme.text)
+                .padding(.top, 18)
+                .accessibilityIdentifier("practiceField")
+            if !dictated {
+                Text("If the keyboard asks for Full Access, turn it on in Settings, General, Keyboard, Keyboards, Saywell.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 10)
+            }
+            Spacer(minLength: 12)
+            if dictated {
+                PrimaryButton(title: "Next") {
+                    focused = false
+                    onboarding.advance()
+                }
+            }
+        }
+        .animation(.snappy, value: dictated)
+        .animation(.snappy, value: onboarding.keyboardOnScreen)
+        .onAppear { focused = true }
+        .task {
+            // The keyboard leaves a note in the shared folder while it is on screen.
+            while !Task.isCancelled {
+                onboarding.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func row(done: Bool, @ViewBuilder label: () -> Text) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(done ? Theme.accentText : Theme.secondary)
+            label()
+                .font(.body)
+                .foregroundStyle(done ? Theme.secondary : Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct DoneStep: View {
+    let onboarding: OnboardingModel
+    @State private var shown = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            BarsMark(height: 110, shown: shown, swaying: true)
+            Spacer()
+            StepTitle(title: "You're", accent: "set.")
+            VStack(spacing: 10) {
+                tip("textformat", "Pick Clean, Formal, Casual or Shorter above the keys. It changes what you just said, and what you say next.")
+                tip("stethoscope", "Hold the mic on the keyboard to check that everything works.")
+                tip("character.book.closed", "Teach it names it gets wrong in Settings, Dictionary.")
+            }
+            .padding(.vertical, 20)
+            PrimaryButton(title: "Start dictating") { onboarding.finish() }
+        }
+        .onAppear { shown = true }
+    }
+
+    private func tip(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(Theme.accentText).frame(width: 24)
+            Text(text).font(.subheadline).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+    }
+}

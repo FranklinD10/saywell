@@ -1,0 +1,108 @@
+import DictationCore
+import Foundation
+import Security
+
+/// Which AI tidies and rewrites the words: Apple's on the device, or Gemini online if the user
+/// picked it and gave it a key. Compiled into the app, which sets it, and the keyboard.
+enum Brain: String, CaseIterable {
+    case apple, gemini
+
+    nonisolated(unsafe) private static let shared = UserDefaults(suiteName: DictateLink.group) ?? .standard
+
+    static var choice: Brain {
+        get { shared.string(forKey: "brain").flatMap(Brain.init) ?? .apple }
+        set { shared.set(newValue.rawValue, forKey: "brain") }
+    }
+
+    static var geminiModel: String {
+        get { Gemini.tidyModel(shared.string(forKey: "geminiModel") ?? "") }
+        set { shared.set(newValue, forKey: "geminiModel") }
+    }
+
+    /// Lists and line breaks are typed as one line everywhere, not only in games.
+    static var alwaysOneLine: Bool {
+        get { shared.bool(forKey: "alwaysOneLine") }
+        set { shared.set(newValue, forKey: "alwaysOneLine") }
+    }
+
+    /// Gemini, ready to be asked. nil unless the user turned it on and there is a key.
+    static var gemini: GeminiClient? {
+        guard choice == .gemini, let key = GeminiKey.read() else { return nil }
+        return GeminiClient(key: key, model: geminiModel)
+    }
+
+    static func message(for error: any Error) -> String {
+        if let problem = error as? Gemini.Problem { return problem.message }
+        switch (error as? URLError)?.code {
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: return "No internet for Gemini."
+        case .timedOut: return "Gemini took too long."
+        default: return "Couldn't reach Gemini."
+        }
+    }
+}
+
+/// The user's Gemini key, kept in the device's keychain and nowhere else. The keychain is
+/// shared between the app and its keyboard through their common group.
+enum GeminiKey {
+    private static var place: [CFString: Any] {
+        var place: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: "saywell", kSecAttrAccount: "gemini",
+        ]
+        if DictateLink.link != nil { place[kSecAttrAccessGroup] = DictateLink.group }
+        return place
+    }
+
+    static func read() -> String? {
+        var query = place
+        query[kSecReturnData] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// Saves the key, or forgets it when given nil. False when the device refused.
+    @discardableResult
+    static func save(_ key: String?) -> Bool {
+        let removed = SecItemDelete(place as CFDictionary)
+        guard let key else { return removed == errSecSuccess || removed == errSecItemNotFound }
+        var item = place
+        item[kSecValueData] = Data(key.utf8)
+        // Never copied to a backup or to another device.
+        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+}
+
+/// Asks Gemini. Only text is ever sent, never a recording, and nothing is kept on the device.
+final class GeminiClient: Cleaner {
+    let name = "gemini"
+    private let key: String
+    private let model: String
+
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 7
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }()
+
+    init(key: String, model: String) {
+        self.key = key
+        self.model = model
+    }
+
+    func clean(_ raw: String, onPartial: @escaping @Sendable (String) -> Void) async throws -> String {
+        try await ask(CleanupPrompt.instructionsWithExamples(for: .message), CleanupPrompt.user(raw))
+    }
+
+    func rewrite(_ text: String, style: Rewrite.Style) async throws -> String {
+        try await ask(Rewrite.instructions(for: style), Rewrite.user(text))
+    }
+
+    private func ask(_ instructions: String, _ text: String) async throws -> String {
+        let request = try Gemini.request(key: key, model: model, instructions: instructions, text: text)
+        let (data, response) = try await Self.session.data(for: request)
+        return try Gemini.read(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+}

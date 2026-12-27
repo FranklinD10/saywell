@@ -1,0 +1,53 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  logic:
+    name: Test the logic
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path Packages/DictationCore 2>&1 | grep -vE "^\[|◇|✔ Test " ; exit ${PIPESTATUS[0]}
+      - run: swift test --package-path Packages/TypingModel 2>&1 | grep -vE "^\[|◇|✔ Test " ; exit ${PIPESTATUS[0]}
+  ipa:
+    name: Make the IPA
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install --quiet xcodegen && xcodegen generate
+      - name: Build for iPad and iPhone
+        run: |
+          status=0
+          xcodebuild build -project Saywell.xcodeproj -scheme Saywell -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || status=$?
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u | cut -c1-300 || true
+          exit $status
+      - run: bash scripts/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Saywell
+          path: Saywell.ipa
+  keyboard:
+    name: Try the keyboard on an iPad simulator
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install --quiet xcodegen && xcodegen generate
+      - run: bash scripts/simulator.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: |
+            pictures
+            test.log

@@ -1,0 +1,101 @@
+import DictationCore
+import FoundationModels
+
+/// Rewrites text with Apple's on-device model, which runs inside the keyboard.
+/// On-device only: this never uses Private Cloud Compute.
+enum AppleRewriter {
+    static var isAvailable: Bool { AppleCleaner.isAvailable }
+
+    /// The model's answer, not yet checked.
+    static func answer(to text: String, style: Rewrite.Style) async throws -> String {
+        // A fresh session each time, so nothing from an earlier rewrite carries over.
+        let session = LanguageModelSession(model: AppleCleaner.model, instructions: Rewrite.instructions(for: style))
+        let options = GenerationOptions(
+            samplingMode: .greedy, maximumResponseTokens: TextStats.words(text).count * 3 + 40)
+        var latest = ""
+        // Streamed so that it stops at once when it is cancelled or runs out of time.
+        for try await snapshot in session.streamResponse(to: Rewrite.user(text), options: options) {
+            latest = snapshot.content
+        }
+        return latest
+    }
+}
+
+/// Rewrites text with the AI the user picked, or with Apple's when that one can't.
+enum Rewriter {
+    enum Outcome: Sendable {
+        /// The new text, and anything the user should know about how it was made.
+        case done(String, note: String?)
+        case failed(String)
+    }
+
+    static let timeLimit: Duration = .seconds(10)
+
+    static var isAvailable: Bool {
+        #if DEBUG
+            if Scripted.isOn { return true }
+        #endif
+        return Brain.gemini != nil || AppleRewriter.isAvailable
+    }
+
+    /// `isTone` is true when the speaker picked a tone for a dictation: text that already reads
+    /// that way then comes back unchanged instead of counting as a failure.
+    static func rewrite(_ text: String, style: Rewrite.Style, isTone: Bool) async -> Outcome {
+        #if DEBUG
+            if let scripted = Scripted.rewrite(text, style: style) { return .done(scripted, note: nil) }
+        #endif
+        func fit(_ answer: String) -> String? {
+            isTone
+                ? Rewrite.acceptTone(original: text, rewritten: answer, style: style)
+                : Rewrite.accept(original: text, rewritten: answer, style: style)
+        }
+        var note: String?
+        if let gemini = Brain.gemini {
+            do {
+                let answer = try await limited { try await gemini.rewrite(text, style: style) }
+                if let result = fit(answer) { return .done(result, note: nil) }
+                note = "Gemini's answer didn't fit."
+            } catch {
+                note = Brain.message(for: error)
+            }
+        }
+        if !Task.isCancelled, AppleRewriter.isAvailable,
+            let answer = try? await limited({ try await AppleRewriter.answer(to: text, style: style) }),
+            let result = fit(answer)
+        {
+            return .done(result, note: note.map { $0 + " Used Apple's AI instead." })
+        }
+        return .failed(note ?? "The AI couldn't change that.")
+    }
+
+    private static func limited(_ work: @escaping @Sendable () async throws -> String) async throws -> String {
+        try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask { try await work() }
+            group.addTask {
+                try await Task.sleep(for: timeLimit)
+                throw CleanerError.timedOut
+            }
+            defer { group.cancelAll() }
+            return try await group.next() ?? ""
+        }
+    }
+}
+
+#if DEBUG
+    /// Stand-ins for the voice and the AI, which a simulator doesn't have. Only in debug builds,
+    /// and only when a test asks for them.
+    enum Scripted {
+        static var isOn: Bool { UserDefaults(suiteName: DictateLink.group)?.bool(forKey: "scripted") == true }
+        static let speech = "um hey i cant come to the the meeting tonight sorry"
+
+        static func rewrite(_ text: String, style: Rewrite.Style) -> String? {
+            guard isOn else { return nil }
+            return switch style {
+            case .formal: "Good evening. I am unable to attend the meeting tonight. I apologise."
+            case .casual: "Hey, can't make it tonight, sorry!"
+            case .shorter: "Can't come tonight, sorry."
+            case .fix: nil
+            }
+        }
+    }
+#endif

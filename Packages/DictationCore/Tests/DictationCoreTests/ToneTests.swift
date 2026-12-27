@@ -1,0 +1,98 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import DictationCore
+
+@Suite struct ToneTests {
+    @Test func onlyCleanNeedsNoRewrite() {
+        #expect(Tone.allCases.filter { $0.style == nil } == [.clean])
+        #expect(Tone.formal.working == "Making it formal")
+        #expect(Tone.clean.working == "Tidying up")
+    }
+
+    @Test func aToneThatChangesNothingIsFine() {
+        #expect(Rewrite.acceptTone(original: "Good morning.", rewritten: "Good morning.", style: .formal) == "Good morning.")
+        #expect(Rewrite.acceptTone(original: "hey whats up", rewritten: "Hello, how are you?", style: .formal) == "Hello, how are you?")
+        #expect(Rewrite.acceptTone(original: "Thanks a lot", rewritten: "Thanks a lot", style: .shorter) == nil)
+        #expect(Rewrite.acceptTone(original: "see you", rewritten: "Sure! Here it is: see you", style: .casual) == nil)
+    }
+
+    @Test func textAtTheCursorCanBeSwapped() {
+        var typed = TypedText(" See you soon.")
+        #expect(typed.isStillThere(before: "Hello. See you soon."))
+        #expect(!typed.isStillThere(before: "Hello. See you soon. Bye"))
+    }
+
+    @Test func aBoxThatWasEmptiedNoLongerHoldsIt() {
+        // Seen once, then the message was sent and the box is empty.
+        var typed = TypedText("See you soon.")
+        #expect(typed.isStillThere(before: "See you soon."))
+        #expect(!typed.isStillThere(before: nil))
+        #expect(!typed.isStillThere(before: ""))
+    }
+
+    @Test func aBoxThatCannotBeReadIsTrusted() {
+        var typed = TypedText("See you soon.")
+        #expect(typed.isStillThere(before: nil))
+        #expect(typed.isStillThere(before: ""))
+        // A game pads its hidden box with spaces and shows the text after them.
+        #expect(typed.isStillThere(before: String(repeating: " ", count: 64) + "See you soon."))
+        #expect(!typed.isStillThere(before: String(repeating: " ", count: 64)))
+    }
+
+    @Test func onlyTheEndOfALongTextIsShown() {
+        var typed = TypedText("I will be there at eight. Please wait for me by the gate.")
+        #expect(typed.isStillThere(before: "Please wait for me by the gate."))
+        #expect(!typed.isStillThere(before: "gate"))
+    }
+
+    @Test func lineBreaksBecomeSpaces() {
+        #expect(OneLine.flatten("Bring:\n1. Water\n\n2. Food ") == "Bring: 1. Water 2. Food")
+        #expect(OneLine.flatten("One line") == "One line")
+        #expect(OneLine.looksLikeGame(before: String(repeating: " ", count: 64) + "hi"))
+        #expect(!OneLine.looksLikeGame(before: "  hi"))
+        #expect(!OneLine.looksLikeGame(before: nil))
+    }
+
+    @Test func theSharedFolderFollowsWhoeverSignedTheApp() {
+        let base = "group.app"
+        func pick(listed: [String] = [], granted: [String] = [], usable: (String) -> Bool = { _ in true }) -> String {
+            AppGroup.pick(base: base, listed: listed, granted: granted, isUsable: usable)
+        }
+        #expect(pick() == base)
+        #expect(pick(listed: ["group.app.TEAM1"]) == "group.app.TEAM1")
+        #expect(pick(granted: ["group.TEAM1.app"]) == "group.TEAM1.app")
+        // Ours comes first, and the order the profile lists them in doesn't matter.
+        #expect(pick(granted: ["group.zebra", "group.app.T", "group.ant"]) == "group.app.T")
+        #expect(pick(granted: ["group.zebra", "group.ant"]) == pick(granted: ["group.ant", "group.zebra"]))
+        // Only a folder that opens will do.
+        #expect(pick(listed: ["group.app.OLD"], granted: ["group.app.NEW"], usable: { $0.hasSuffix("NEW") }) == "group.app.NEW")
+        // Nothing opens yet (no Full Access): keep the name it will have once it does.
+        #expect(pick(granted: ["group.app.TEAM1"], usable: { _ in false }) == "group.app.TEAM1")
+    }
+
+    @Test func aSigningProfileNamesItsGroups() {
+        let plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict><key>Entitlements</key><dict>
+            <key>com.apple.security.application-groups</key><array><string>group.app.TEAM1</string></array>
+            </dict></dict></plist>
+            """
+        // Signed data surrounds the property list in a real profile.
+        let profile = Data([0x30, 0x82, 0xff]) + Data(plist.utf8) + Data([0x00, 0xfe])
+        #expect(AppGroup.granted(byProfile: profile) == ["group.app.TEAM1"])
+        #expect(AppGroup.granted(byProfile: Data("nothing here".utf8)).isEmpty)
+    }
+
+    @Test func keysGrowOnAnIPad() {
+        let portrait = KeyMetrics.fitting(width: 834, screen: CGSize(width: 834, height: 1194))
+        let landscape = KeyMetrics.fitting(width: 1194, screen: CGSize(width: 1194, height: 834))
+        #expect(portrait.rowHeight > KeyMetrics.phone.rowHeight)
+        #expect(landscape.rowHeight > portrait.rowHeight)
+        // The bar and the keys together leave most of a game visible.
+        #expect(landscape.height + 52 < 834 * 0.42)
+        // Floating on an iPad, and a phone on its side.
+        #expect(KeyMetrics.fitting(width: 320, screen: CGSize(width: 1194, height: 834)) == .phone)
+        #expect(KeyMetrics.fitting(width: 844, screen: CGSize(width: 844, height: 390)) == .phone)
+    }
+}

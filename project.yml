@@ -1,0 +1,112 @@
+name: Saywell
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # iPhone and iPad.
+    TARGETED_DEVICE_FAMILY: "1,2"
+    # Never change these: AltStore treats a new ID as a different app.
+    APP_ID: io.github.franklind10.saywell
+packages:
+  DictationCore:
+    path: Packages/DictationCore
+  TypingModel:
+    path: Packages/TypingModel
+targets:
+  Saywell:
+    type: application
+    platform: iOS
+    sources: [App, Shared, Link]
+    dependencies:
+      - package: DictationCore
+      - target: SaywellKeyboard
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    entitlements:
+      path: App/Saywell.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.franklind10.saywell]
+    # An explicit plist, so XcodeGen cannot hand the app an extension's.
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Saywell
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # The microphone stays open in the background while the keyboard is in use.
+        UIBackgroundModes: [audio]
+        DictateAppGroup: group.io.github.franklind10.saywell
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes: [saywell]
+        NSMicrophoneUsageDescription: Saywell records your voice to turn it into text. The recording stays on this device.
+        NSSpeechRecognitionUsageDescription: Saywell turns your speech into text on this device. Your voice is not sent anywhere.
+  SaywellKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Keyboard
+      - Link
+      - App/Engines/AppleCleaner.swift
+    dependencies:
+      - package: DictationCore
+      - package: TypingModel
+    entitlements:
+      path: Keyboard/SaywellKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.franklind10.saywell]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).keyboard
+        SKIP_INSTALL: YES
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: Saywell
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        DictateAppGroup: group.io.github.franklind10.saywell
+        # The keyboard records and transcribes by itself.
+        NSMicrophoneUsageDescription: Saywell records your voice to turn it into text. The recording stays on this device.
+        NSSpeechRecognitionUsageDescription: Saywell turns your speech into text on this device. Your voice is not sent anywhere.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: true
+            PrimaryLanguage: en-US
+            RequestsOpenAccess: true
+  SaywellUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Saywell
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_ID).uitests
+schemes:
+  Saywell:
+    build:
+      targets:
+        Saywell: all
+        SaywellUITests: [test]
+    test:
+      config: Debug
+      targets: [SaywellUITests]

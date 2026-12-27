@@ -1,0 +1,121 @@
+import AVFAudio
+import DictationCore
+import FoundationModels
+import Speech
+import SwiftUI
+import UIKit
+
+/// Shows whether each part Saywell relies on is working on this device.
+struct ChecksView: View {
+    private struct Check: Identifiable {
+        let id: String
+        let isFine: Bool
+        let detail: String
+    }
+
+    @State private var checks: [Check] = []
+    @State private var memory: [String] = []
+    @State private var copied = false
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(checks) { check in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Image(systemName: check.isFine ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(check.isFine ? Theme.accentText : .red)
+                        Text(check.id)
+                        Spacer(minLength: 12)
+                        Text(check.detail).foregroundStyle(Theme.secondary).multilineTextAlignment(.trailing)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                Text("Checks")
+            } footer: {
+                Text("On the keyboard itself, hold the mic for a second to see the same in one line. That works inside a game too.")
+            }
+            Section {
+                if memory.isEmpty {
+                    Text("Nothing yet. Dictate with the keyboard, then come back.").foregroundStyle(Theme.secondary)
+                }
+                ForEach(Array(memory.enumerated()), id: \.offset) { _, line in Text(line).font(.caption.monospaced()) }
+            } header: {
+                Text("Keyboard memory, newest last")
+            } footer: {
+                Text("iOS closes a keyboard that uses too much memory.")
+            }
+            Section {
+                Button(copied ? "Copied" : "Copy this report") {
+                    UIPasteboard.general.string = report
+                    copied = true
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .safeAreaPadding(.bottom, 80)
+        .task {
+            while !Task.isCancelled {
+                await refresh()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    private var report: String {
+        (checks.map { "\($0.isFine ? "OK " : "NO ")\($0.id): \($0.detail)" } + memory).joined(separator: "\n")
+    }
+
+    private func refresh() async {
+        let microphone = AVAudioApplication.shared.recordPermission == .granted
+        let languages = await SpeechTranscriber.installedLocales.filter { $0.language.languageCode == .english }
+        let link = DictateLink.link
+        let apple = Self.appleIntelligence
+        let usesGemini = Brain.choice == .gemini
+        checks = [
+            Check(id: "This device", isFine: true, detail: "\(Self.machine), \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"),
+            Check(id: "Microphone", isFine: microphone, detail: microphone ? "Allowed" : "Not allowed"),
+            Check(
+                id: "Speech to text", isFine: SpeechTranscriber.isAvailable,
+                detail: !SpeechTranscriber.isAvailable
+                    ? "Not on this device" : (languages.isEmpty ? "Ready, English downloads on first use" : "Ready")),
+            Check(id: "Apple's AI", isFine: apple.isFine, detail: apple.detail),
+            Check(
+                id: "Gemini", isFine: !usesGemini || Brain.gemini != nil,
+                detail: usesGemini ? (Brain.gemini == nil ? "No key saved" : "On") : "Off"),
+            Check(
+                id: "Shared folder", isFine: link != nil,
+                detail: link == nil ? "Missing: settings can't reach the keyboard" : "Works"),
+            Check(
+                id: "Keyboard", isFine: KeyboardStatus.isListed || link?.keyboardPresent(now: .now) == true,
+                detail: link?.keyboardPresent(now: .now) == true
+                    ? "On screen now" : (KeyboardStatus.isListed ? "Turned on" : "Not turned on, or not seen yet")),
+        ]
+        memory = Self.memoryLog()
+    }
+
+    private static var appleIntelligence: (isFine: Bool, detail: String) {
+        switch AppleCleaner.model.availability {
+        case .available: (true, "Ready")
+        case .unavailable(.appleIntelligenceNotEnabled): (false, "Turn on Apple Intelligence in Settings")
+        case .unavailable(.deviceNotEligible): (false, "This device can't run it")
+        case .unavailable(.modelNotReady): (false, "Still downloading")
+        case .unavailable: (false, "Not available")
+        }
+    }
+
+    /// The model as Apple names it inside the system, such as "iPad14,3".
+    private static var machine: String {
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+
+    private static func memoryLog() -> [String] {
+        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: DictateLink.group),
+            let text = try? String(contentsOf: folder.appendingPathComponent("Library/Caches/memory.log"), encoding: .utf8)
+        else { return [] }
+        return text.split(separator: "\n").suffix(12).map(String.init)
+    }
+}
