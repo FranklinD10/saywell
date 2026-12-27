@@ -18,7 +18,12 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
-                Text(isGame ? "Game chat" : "Message").font(.title2.bold())
+                HStack {
+                    Text(isGame ? "Game chat" : "Message").font(.title2.bold())
+                    Spacer()
+                    // Empties the box and keeps the keyboard up, as sending a message does.
+                    Button("Send") { text = "" }.buttonStyle(.borderedProminent).accessibilityIdentifier("send")
+                }
                 if isGame {
                     Text(chat.isEmpty ? " " : chat)
                         .frame(maxWidth: .infinity, alignment: .leading)

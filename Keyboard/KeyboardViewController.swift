@@ -46,6 +46,9 @@ final class KeyboardViewController: UIInputViewController {
     }
     /// The dictation typed last, so that picking a tone can change it where it stands.
     private var last: LastDictation?
+    private var lastTypedAt = Date.distantPast
+    /// A game can't say that its message was sent, so after this long a dictation is left alone.
+    private static let changeableFor: TimeInterval = 120
     /// What the tidying step is doing right now, for the label.
     private var step = Tone.clean
     /// Whether there is an AI to change the tone with. Looked up when the keyboard appears.
@@ -505,6 +508,16 @@ final class KeyboardViewController: UIInputViewController {
     /// Lets the arrow put the exact words back, unless they are what was typed.
     private func setSwap(typed: String, raw: String, isSame: Bool) {
         swappable = isSame ? nil : (typed: TypedText(typed), raw: raw)
+        lastTypedAt = .now
+    }
+
+    /// Lets the last dictation note that the box has shown it, so that an empty box later on is
+    /// understood as "sent" and not as "can't be read".
+    private func noteWhatTheBoxShows(_ before: String?) {
+        guard last != nil || swappable != nil else { return }
+        let isEmpty = (before ?? "").allSatisfy(\.isWhitespace)
+        if last?.typed.isStillThere(before: before) == false, isEmpty { last = nil }
+        if swappable?.typed.isStillThere(before: before) == false, isEmpty { swappable = nil }
     }
 
     /// True when the box takes a single line, where a line break could send the message early.
@@ -568,7 +581,9 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         guard var dictation = last else { return }
-        guard dictation.typed.isStillThere(before: textDocumentProxy.documentContextBeforeInput) else {
+        guard Date.now.timeIntervalSince(lastTypedAt) < Self.changeableFor,
+            dictation.typed.isStillThere(before: textDocumentProxy.documentContextBeforeInput)
+        else {
             last = nil
             return
         }
@@ -866,6 +881,7 @@ final class KeyboardViewController: UIInputViewController {
     private func updateTyping() {
         let proxy = textDocumentProxy
         let before = proxy.documentContextBeforeInput
+        noteWhatTheBoxShows(before)
         if keyPad.shift != .locked {
             let wantsCapital: Bool
             switch proxy.autocapitalizationType {

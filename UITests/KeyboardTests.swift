@@ -18,6 +18,23 @@ final class KeyboardTests: XCTestCase {
         tryEveryTone(app, name: "message") { box.value as? String ?? "" }
     }
 
+    /// A tone picked after the message was sent must not type that message again.
+    func testASentMessageStaysSent() {
+        let app = launch([])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        showSaywell(app)
+        app.buttons["tone-clean"].tap()
+        app.buttons["dictateMic"].tap()
+        expect("the tidied words") { (box.value as? String ?? "").contains("meeting tonight") }
+        app.buttons["send"].tap()
+        expect("an empty box") { !(box.value as? String ?? "").contains("meeting") }
+        app.buttons["tone-formal"].tap()
+        RunLoop.current.run(until: Date.now + 2)
+        XCTAssertFalse((box.value as? String ?? "").contains("meeting"), "The sent message came back")
+    }
+
     func testTonesInAGame() {
         let app = launch(["-game"])
         let chat = app.staticTexts["gameChat"]
