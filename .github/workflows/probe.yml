@@ -1,0 +1,15 @@
+# One-minute check that GitHub's free Mac machines work for this project.
+name: Mac check
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 5
+    steps:
+      - run: |
+          sw_vers
+          uname -m
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
+          which xcodegen || echo "no xcodegen"
+          xcrun simctl list runtimes | tail -5
