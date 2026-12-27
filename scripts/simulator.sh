@@ -14,15 +14,14 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
 found.sort()
 print(found[-1][3]) if found else sys.exit("no iPad simulator")
 print(found[-1][2], found[-1][0], file=sys.stderr)')
-# The simulator starts while the app is being built.
-xcrun simctl boot "$udid" || true
 status=0
 xcodebuild build-for-testing -project Saywell.xcodeproj -scheme Saywell -destination "id=$udid" \
-  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || status=$?
+  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO > build.log 2>&1 || status=$?
 if [ $status -ne 0 ]; then
   grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u | cut -c1-300 || true
   exit $status
 fi
+# Started only now: these Macs are too small to build and run a simulator at the same time.
 xcrun simctl bootstatus "$udid" -b | tail -1
 # iOS only keeps a keyboard in its list when the app that brings it is there.
 xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/Saywell.app

@@ -64,7 +64,7 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(box.waitForExistence(timeout: 10), "No box for the key")
         picture("app-2-gemini")
         app.descendants(matching: .any)["Apple, on this iPad"].firstMatch.tap()
-        XCTAssertTrue(box.waitForNonExistence(withTimeout: 10), "The key box stayed after going back to Apple")
+        XCTAssertTrue(box.waitForNonExistence(timeout: 10), "The key box stayed after going back to Apple")
 
         let back = app.navigationBars.buttons.firstMatch
         if back.exists, back.isHittable { back.tap() }
