@@ -47,7 +47,7 @@ final class KeyboardViewController: UIInputViewController {
     /// The dictation typed last, so that picking a tone can change it where it stands.
     private var last: LastDictation?
     /// What the tidying step is doing right now, for the label.
-    private var working = Tone.clean
+    private var step = Tone.clean
     /// Whether there is an AI to change the tone with. Looked up when the keyboard appears.
     private var canRewrite = false
     /// True when the bar has room for the tones next to the suggestions.
@@ -95,6 +95,8 @@ final class KeyboardViewController: UIInputViewController {
     private let mic = UIButton(type: .custom)
     private let done = UIButton(type: .custom)
     private let globe = UIButton(type: .system)
+    /// Puts the keyboard away. An iPad's own keyboard has a key for this, a phone's doesn't.
+    private let hide = UIButton(type: .system)
     private let undo = UIButton(type: .system)
     private let cancel = UIButton(type: .system)
     /// A rewrite under way, shown in the bar and cancelled if the keyboard goes.
@@ -441,61 +443,68 @@ final class KeyboardViewController: UIInputViewController {
     private func finish(raw: String, id: UUID, recordedHereAt: Date? = nil) {
         memory?.set(id.uuidString, forKey: "lastTyped")
         preview.text = raw
-        working = .clean
+        step = .clean
         mode = .cleaning
-        cleaning = Task { @MainActor in
-            let started = Date.now
-            // Without any model (Apple Intelligence off), and whenever an answer is rejected or
-            // late, the rules still take out stutters and the like.
-            let apple: (any Cleaner)? = AppleCleaner.isAvailable ? AppleCleaner() : nil
-            let gemini: (any Cleaner)? = Brain.gemini
-            let model = gemini ?? apple
-            let result = await CleanupPipeline(
-                cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8), guardLevel: .strict
-            ).run(raw) { [weak self] partial in
-                Task { @MainActor in
-                    guard let self, self.mode == .cleaning, self.working == .clean else { return }
-                    self.preview.text = partial
-                }
-            }
-            MemoryLog.note("cleaned status=\(result.status.rawValue)")
-            guard !Task.isCancelled, mode == .cleaning else { return }
+        cleaning = Task { await tidyAndType(raw, id: id, recordedHereAt: recordedHereAt) }
+    }
 
-            var text = result.text
-            var note: String?
-            let picked = tone
-            if let style = picked.style, canRewrite {
-                working = picked
-                preview.text = result.text
-                render()
-                switch await Rewriter.rewrite(result.text, style: style, isTone: true) {
-                case .done(let rewritten, let remark):
-                    text = rewritten
-                    note = remark
-                case .failed(let why):
-                    note = "\(why) Your own words were typed."
-                }
-                MemoryLog.note("tone=\(picked.rawValue) \(note == nil ? "ok" : "noted")")
-                guard !Task.isCancelled, mode == .cleaning else { return }
+    private func tidyAndType(_ raw: String, id: UUID, recordedHereAt: Date?) async {
+        let started = Date.now
+        // Without any model (Apple Intelligence off), and whenever an answer is rejected or
+        // late, the rules still take out stutters and the like.
+        let apple: (any Cleaner)? = AppleCleaner.isAvailable ? AppleCleaner() : nil
+        let gemini: (any Cleaner)? = Brain.geminiClient
+        let model = gemini ?? apple
+        let result = await CleanupPipeline(
+            cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8), guardLevel: .strict
+        ).run(raw) { [weak self] partial in
+            Task { @MainActor in
+                guard let self, self.mode == .cleaning, self.step == .clean else { return }
+                self.preview.text = partial
             }
-            cleaning = nil
-            let typed = type(text)
-            last = LastDictation(raw: raw, clean: result.text, typed: typed)
-            swappable = text == raw ? nil : (TypedText(typed), raw)
-            let outcome = LinkResult(
-                dictationID: id, run: result,
-                cleanerName: result.cleanedByRules
-                    ? RuleCleanup.name : (result.usedFallback ? apple?.name : model?.name),
-                seconds: Date.now.timeIntervalSince(started))
-            if let recordedHereAt {
-                save(raw: raw, id: id, startedAt: recordedHereAt, result: outcome)
-                recordingHere = false
-            } else {
-                try? link?.writeResult(outcome)
-            }
-            mode = note.map { .notice($0) } ?? .idle
-            updateTyping()
         }
+        MemoryLog.note("cleaned status=\(result.status.rawValue)")
+        guard !Task.isCancelled, mode == .cleaning else { return }
+
+        var text = result.text
+        var note: String?
+        let picked = tone
+        if let style = picked.style, canRewrite {
+            step = picked
+            preview.text = result.text
+            render()
+            switch await Rewriter.rewrite(result.text, style: style, isTone: true) {
+            case .done(let rewritten, let remark):
+                text = rewritten
+                note = remark
+            case .failed(let why):
+                note = "\(why) Your own words were typed."
+            }
+            MemoryLog.note("tone=\(picked.rawValue) \(note == nil ? "ok" : "noted")")
+            guard !Task.isCancelled, mode == .cleaning else { return }
+        }
+        cleaning = nil
+        let typed = type(text)
+        last = LastDictation(raw: raw, clean: result.text, typed: typed)
+        setSwap(typed: typed, raw: raw, isSame: text == raw)
+        let outcome = LinkResult(
+            dictationID: id, run: result,
+            cleanerName: result.cleanedByRules
+                ? RuleCleanup.name : (result.usedFallback ? apple?.name : model?.name),
+            seconds: Date.now.timeIntervalSince(started))
+        if let recordedHereAt {
+            save(raw: raw, id: id, startedAt: recordedHereAt, result: outcome)
+            recordingHere = false
+        } else {
+            try? link?.writeResult(outcome)
+        }
+        if let note { mode = .notice(note) } else { mode = .idle }
+        updateTyping()
+    }
+
+    /// Lets the arrow put the exact words back, unless they are what was typed.
+    private func setSwap(typed: String, raw: String, isSame: Bool) {
+        swappable = isSame ? nil : (typed: TypedText(typed), raw: raw)
     }
 
     /// True when the box takes a single line, where a line break could send the message early.
@@ -581,7 +590,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         let typed = replace(dictation.typed.text, with: text)
         last = LastDictation(raw: dictation.raw, clean: dictation.clean, typed: typed)
-        swappable = text == dictation.raw ? nil : (TypedText(typed), dictation.raw)
+        setSwap(typed: typed, raw: dictation.raw, isSame: text == dictation.raw)
         updateTyping()
     }
 
@@ -742,7 +751,7 @@ final class KeyboardViewController: UIInputViewController {
             guard let self, self.textDocumentProxy.selectedText == selected else { return }
             // Typing over a selection replaces it.
             self.textDocumentProxy.insertText(result)
-            self.swappable = (TypedText(result), selected)
+            self.setSwap(typed: result, raw: selected, isSame: false)
         }
     }
 
@@ -989,6 +998,7 @@ final class KeyboardViewController: UIInputViewController {
         mic.isHidden = busy
         done.isHidden = !busy
         cancel.isHidden = !busy
+        hide.isHidden = busy || !isWide
         undo.isHidden = busy || swappable == nil
         toneBar.isHidden = !isWide || !canRewrite || (emojiMode == .searching && !busy)
         let toneIsFixed = mode == .finishing || mode == .cleaning || rewriting != nil
@@ -1038,7 +1048,7 @@ final class KeyboardViewController: UIInputViewController {
         case .waitingToRecord: status.text = "Starting"
         case .recording: status.text = "Listening"
         case .finishing: status.text = "Finishing"
-        case .cleaning: status.text = working.working
+        case .cleaning: status.text = step.working
         }
         if busy {
             message.isHidden = true
@@ -1056,7 +1066,7 @@ final class KeyboardViewController: UIInputViewController {
         guard press.state == .began, !isBusy else { return }
         var parts = [
             "Mic \(InKeyboardDictation.isAllowed ? "ok" : "off")",
-            "AI \(Brain.gemini != nil ? "Gemini" : (AppleRewriter.isAvailable ? "Apple" : "off"))",
+            "AI \(Brain.geminiClient != nil ? "Gemini" : (AppleRewriter.isAvailable ? "Apple" : "off"))",
             "Folder \(link == nil ? "missing" : "ok")",
             "Box \(OneLine.looksLikeGame(before: textDocumentProxy.documentContextBeforeInput) ? "game" : (textDocumentProxy.documentContextBeforeInput == nil ? "unreadable" : "ok"))",
             MemoryLog.summary,
@@ -1099,6 +1109,15 @@ final class KeyboardViewController: UIInputViewController {
         globe.accessibilityLabel = "Next keyboard"
         globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         globe.isHidden = true
+
+        hide.setImage(
+            UIImage(
+                systemName: "keyboard.chevron.compact.down",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+        hide.tintColor = .label
+        hide.accessibilityLabel = "Hide keyboard"
+        hide.isHidden = true
+        hide.addAction(UIAction { [weak self] _ in self?.dismissKeyboard() }, for: .touchUpInside)
 
         let undoButton = barButton("arrow.uturn.backward", label: "Use my exact words") { [weak self] in self?.useOriginal() }
         undo.setImage(undoButton.image(for: .normal), for: .normal)
@@ -1153,7 +1172,7 @@ final class KeyboardViewController: UIInputViewController {
         message.numberOfLines = 2
         message.adjustsFontSizeToFitWidth = true
 
-        let leading = UIStackView(arrangedSubviews: [globe, undo, cancel])
+        let leading = UIStackView(arrangedSubviews: [globe, hide, undo, cancel])
         leading.spacing = 4
         let middle = UIView()
         for view in [suggestionRow, message] as [UIView] {

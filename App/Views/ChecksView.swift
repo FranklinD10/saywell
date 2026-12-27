@@ -82,8 +82,8 @@ struct ChecksView: View {
                     ? "Not on this device" : (languages.isEmpty ? "Ready, English downloads on first use" : "Ready")),
             Check(id: "Apple's AI", isFine: apple.isFine, detail: apple.detail),
             Check(
-                id: "Gemini", isFine: !usesGemini || Brain.gemini != nil,
-                detail: usesGemini ? (Brain.gemini == nil ? "No key saved" : "On") : "Off"),
+                id: "Gemini", isFine: !usesGemini || Brain.geminiClient != nil,
+                detail: usesGemini ? (Brain.geminiClient == nil ? "No key saved" : "On") : "Off"),
             Check(
                 id: "Shared folder", isFine: link != nil,
                 detail: link == nil ? "Missing: settings can't reach the keyboard" : "Works"),

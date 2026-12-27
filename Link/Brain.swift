@@ -26,7 +26,7 @@ enum Brain: String, CaseIterable {
     }
 
     /// Gemini, ready to be asked. nil unless the user turned it on and there is a key.
-    static var gemini: GeminiClient? {
+    static var geminiClient: GeminiClient? {
         guard choice == .gemini, let key = GeminiKey.read() else { return nil }
         return GeminiClient(key: key, model: geminiModel)
     }

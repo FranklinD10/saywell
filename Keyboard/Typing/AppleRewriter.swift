@@ -34,7 +34,7 @@ enum Rewriter {
         #if DEBUG
             if Scripted.isOn { return true }
         #endif
-        return Brain.gemini != nil || AppleRewriter.isAvailable
+        return Brain.geminiClient != nil || AppleRewriter.isAvailable
     }
 
     /// `isTone` is true when the speaker picked a tone for a dictation: text that already reads
@@ -49,7 +49,7 @@ enum Rewriter {
                 : Rewrite.accept(original: text, rewritten: answer, style: style)
         }
         var note: String?
-        if let gemini = Brain.gemini {
+        if let gemini = Brain.geminiClient {
             do {
                 let answer = try await limited { try await gemini.rewrite(text, style: style) }
                 if let result = fit(answer) { return .done(result, note: nil) }
