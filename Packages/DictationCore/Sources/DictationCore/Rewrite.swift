@@ -40,15 +40,32 @@ public enum Rewrite {
 
     public static func user(_ text: String) -> String { "<text>\n\(text)\n</text>" }
 
-    /// Openings that mean the model talked to the user instead of rewriting.
-    static let chatter = ["sure", "here's", "here is", "certainly", "of course", "i've", "i have rewritten", "rewritten"]
+    private static let openings = [
+        "sure", "here's", "here is", "certainly", "of course", "absolutely", "i've", "i have", "okay", "ok",
+    ]
+    private static let aboutTheJob = [
+        "version", "rewrit", "rewrote", "revised", "rephrased", "text:", "here's", "here is", "here it is",
+        "more formal", "more casual", "made it", "shortened",
+    ]
+
+    /// True when the model talked about its work instead of only doing it: "Sure! Here's a more
+    /// formal version: …". People open messages with the same words ("Here is my address"), so
+    /// it takes such an opening and then a mention of the job that the speaker didn't make.
+    static func isChatter(_ answer: String, original: String) -> Bool {
+        func plain(_ text: String) -> String { text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'") }
+        let start = plain(answer).prefix(90)
+        let said = plain(original)
+        if start.hasPrefix("rewritten") { return !said.hasPrefix("rewritten") }
+        guard let opening = openings.first(where: { start.hasPrefix($0) }) else { return false }
+        let rest = start.dropFirst(opening.count)
+        return aboutTheJob.contains { rest.contains($0) && !said.contains($0) }
+    }
 
     /// The rewrite to use, or nil when the model's answer shouldn't replace the text.
     public static func accept(original: String, rewritten raw: String, style: Style) -> String? {
         let text = CleanupPrompt.sanitize(raw.replacingOccurrences(of: "<text>", with: "").replacingOccurrences(of: "</text>", with: ""))
         guard !text.isEmpty, text != original.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-        let lower = text.lowercased()
-        guard !chatter.contains(where: { lower.hasPrefix($0) }) else { return nil }
+        guard !isChatter(text, original: original) else { return nil }
         let before = TextStats.words(original).count
         let after = TextStats.words(text).count
         guard after <= before * 2 + 12 else { return nil }

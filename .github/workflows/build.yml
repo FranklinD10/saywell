@@ -43,7 +43,7 @@ jobs:
     name: Try the keyboard on an iPad simulator
     # Simulators hang on the Xcode 27 Macs for now, so this uses the steadier ones.
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - run: brew install --quiet xcodegen && xcodegen generate
@@ -56,3 +56,4 @@ jobs:
             pictures
             build.log
             test.log
+            keyboard.log

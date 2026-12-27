@@ -156,17 +156,58 @@ final class KeyboardTests: XCTestCase {
 
     /// Gets from Apple's keyboard to Saywell with the globe key, if it isn't already showing.
     private func showSaywell(_ app: XCUIApplication) {
+        if cameUp(in: app, looks: 5) { return }
+        picture("keyboard-not-found")
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "keyboard-not-found-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+        // The script puts Saywell in the list of keyboards. If iOS didn't take that, add it by hand.
+        addInSettings()
+        app.activate()
+        for box in [app.textFields.firstMatch, app.textViews.firstMatch] where box.exists && box.isHittable {
+            box.tap()
+            break
+        }
+        if cameUp(in: app, looks: 5) { return }
+        picture("keyboard-still-not-found")
+        XCTFail("Saywell never came up.")
+    }
+
+    private func cameUp(in app: XCUIApplication, looks: Int) -> Bool {
         let mic = app.buttons["dictateMic"]
-        for _ in 0..<5 where !mic.waitForExistence(timeout: 5) {
-            for next in [app.buttons["Next keyboard"], app.keys["Next keyboard"]] where next.exists && next.isHittable {
+        for _ in 0..<looks {
+            if mic.waitForExistence(timeout: 3) { return true }
+            // iOS explains its own keyboard once, in the keys' place.
+            let tip = app.buttons["Continue"].firstMatch
+            if tip.exists, tip.isHittable { tip.tap() }
+            for next in [app.buttons["Next keyboard"].firstMatch, app.keys["Next keyboard"].firstMatch]
+            where next.exists && next.isHittable {
                 next.tap()
                 break
             }
         }
-        if !mic.waitForExistence(timeout: 5) {
-            picture("keyboard-not-found")
-            XCTFail("Saywell never came up.\n\(app.debugDescription)")
+        return mic.waitForExistence(timeout: 3)
+    }
+
+    private func addInSettings() {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        func tap(_ element: XCUIElement) -> Bool {
+            guard element.waitForExistence(timeout: 6) else { return false }
+            element.tap()
+            return true
         }
+        defer {
+            picture("settings-keyboards")
+            settings.terminate()
+        }
+        guard tap(settings.staticTexts["General"].firstMatch), tap(settings.staticTexts["Keyboard"].firstMatch),
+            tap(settings.cells["KEYBOARDS"].firstMatch)
+        else { return }
+        if settings.cells["io.github.franklind10.saywell.keyboard"].firstMatch.waitForExistence(timeout: 4) { return }
+        if tap(settings.cells["AddNewKeyboard"].firstMatch) { _ = tap(settings.staticTexts["Saywell"].firstMatch) }
+        _ = settings.cells["io.github.franklind10.saywell.keyboard"].firstMatch.waitForExistence(timeout: 4)
     }
 
     private func expect(_ what: String, _ isTrue: @escaping () -> Bool) {
