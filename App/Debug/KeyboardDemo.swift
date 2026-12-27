@@ -7,6 +7,7 @@
     struct KeyboardDemo: View {
         @State private var text = ""
         @State private var chat = ""
+        @State private var sent: [String] = []
         private let isGame = ProcessInfo.processInfo.arguments.contains("-game")
         @FocusState private var focused: Bool
 
@@ -25,12 +26,14 @@
                     Button("Send") { text = "" }.buttonStyle(.borderedProminent).accessibilityIdentifier("send")
                 }
                 if isGame {
-                    Text(chat.isEmpty ? " " : chat)
+                    // In brackets, so that a stray space at either end shows.
+                    Text(verbatim: "Sent: " + sent.map { "[\($0)]" }.joined()).accessibilityIdentifier("gameSent")
+                    Text(verbatim: "[\(chat)]")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityIdentifier("gameChat")
-                    GameBox(chat: $chat).frame(width: 1, height: 1)
+                    GameBox(chat: $chat, sent: $sent).frame(width: 1, height: 1)
                 } else {
                     TextField("Message", text: $text, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
@@ -45,10 +48,13 @@
         }
     }
 
-    /// SDL's hidden box: padded with 64 spaces so there is always something to delete. The game
-    /// only learns of typed letters and presses of backspace, worked out from what changed.
+    /// The hidden box games made with SDL 2 read typing through, with the same quirks. It starts
+    /// with 64 spaces so there is always something to delete, and it is never emptied, not even
+    /// when a message is sent. The game only learns of typed letters, presses of backspace and
+    /// Return, worked out from what changed.
     private struct GameBox: UIViewRepresentable {
         @Binding var chat: String
+        @Binding var sent: [String]
 
         func makeUIView(context: Context) -> UITextField {
             let box = UITextField(frame: .zero)
@@ -56,6 +62,7 @@
             box.autocapitalizationType = .none
             box.autocorrectionType = .no
             box.isHidden = true
+            box.delegate = context.coordinator
             box.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(300))
@@ -65,25 +72,49 @@
         }
 
         func updateUIView(_ box: UITextField, context: Context) {}
-        func makeCoordinator() -> Coordinator { Coordinator(chat: $chat) }
+        func makeCoordinator() -> Coordinator { Coordinator(chat: $chat, sent: $sent) }
 
-        @MainActor final class Coordinator: NSObject {
+        @MainActor final class Coordinator: NSObject, UITextFieldDelegate {
             static let padding = String(repeating: " ", count: 64)
             private let chat: Binding<String>
+            private let sent: Binding<[String]>
             private var committed = Coordinator.padding
+            private var message = "" { didSet { chat.wrappedValue = message } }
+            private var messages: [String] = [] { didSet { sent.wrappedValue = messages } }
 
-            init(chat: Binding<String>) { self.chat = chat }
+            init(chat: Binding<String>, sent: Binding<[String]>) {
+                self.chat = chat
+                self.sent = sent
+            }
+
+            func textField(
+                _ box: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String
+            ) -> Bool {
+                if (box.text ?? "").count < 16 {
+                    box.text = Self.padding
+                    committed = Self.padding
+                }
+                return true
+            }
 
             @objc func changed(_ box: UITextField) {
                 let now = box.text ?? ""
                 let same = now.commonPrefix(with: committed).count
-                let backspaces = committed.count - same
-                chat.wrappedValue = String(chat.wrappedValue.dropLast(backspaces)) + now.dropFirst(same)
-                committed = now
-                if now.count < 16 {
-                    box.text = Self.padding
-                    committed = Self.padding
+                message = String(message.dropLast(committed.count - same))
+                for letter in now.dropFirst(same) {
+                    if letter.isNewline { send() } else { message.append(letter) }
                 }
+                committed = now
+            }
+
+            func textFieldShouldReturn(_ box: UITextField) -> Bool {
+                send()
+                return true
+            }
+
+            private func send() {
+                messages.append(message)
+                message = ""
             }
         }
     }

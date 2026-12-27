@@ -44,11 +44,17 @@ public struct TypedText: Sendable, Equatable {
     public mutating func isStillThere(before context: String?) -> Bool {
         let context = context ?? ""
         guard !context.allSatisfy(\.isWhitespace) else { return !seen }
-        // iOS hands a keyboard only the end of a long text, so the box may show less than was typed.
-        let cutShort = context.count >= 12 && text.hasSuffix(context)
-        guard context.hasSuffix(text) || cutShort else { return false }
+        guard context.hasSuffix(text) || isCutShort(context) else { return false }
         seen = true
         return true
+    }
+
+    /// iOS hands a keyboard only the end of a long text, often just its last line, so the box may
+    /// show less than was typed. That end is either long, or begins where a word does.
+    private func isCutShort(_ context: String) -> Bool {
+        guard text.hasSuffix(context) else { return false }
+        let startsAWord = context.first?.isWhitespace == true || text.dropLast(context.count).last?.isWhitespace == true
+        return context.count >= 12 || startsAWord
     }
 }
 
@@ -67,8 +73,7 @@ public struct LastDictation: Sendable, Equatable {
     }
 }
 
-/// Boxes that hold a single line, such as a game's chat, where a line break would send the
-/// message before the speaker is ready.
+/// Boxes that hold a single line, such as a game's chat, where a line break sends the message.
 public enum OneLine {
     public static func flatten(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline)

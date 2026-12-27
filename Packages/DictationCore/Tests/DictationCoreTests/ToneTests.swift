@@ -53,8 +53,16 @@ import Testing
         var typed = TypedText("I will be there at eight. Please wait for me by the gate.")
         let check10 = typed.isStillThere(before: "Please wait for me by the gate.")
         #expect(check10)
-        let check11 = typed.isStillThere(before: "gate")
+        let check11 = typed.isStillThere(before: "ate.")
         #expect(!check11)
+        // Often it is only the last line, however short.
+        var letter = TypedText("Good evening.\n\nI can't come tonight.\n\nThank you.")
+        let check12 = letter.isStillThere(before: "Thank you.")
+        #expect(check12)
+        let check13 = letter.isStillThere(before: "\nThank you.")
+        #expect(check13)
+        let check14 = letter.isStillThere(before: "Thank you. Bye.")
+        #expect(!check14)
     }
 
     @Test func lineBreaksBecomeSpaces() {

@@ -47,8 +47,12 @@ final class KeyboardViewController: UIInputViewController {
     /// The dictation typed last, so that picking a tone can change it where it stands.
     private var last: LastDictation?
     private var lastTypedAt = Date.distantPast
-    /// A game can't say that its message was sent, so after this long a dictation is left alone.
-    private static let changeableFor: TimeInterval = 120
+    /// How long a dictation can still be changed in a game, which can't say that it was sent.
+    private static let changeableInGames: TimeInterval = 120
+    /// Until something is typed after the keyboard opens. Only matters in a game: see `isGame`.
+    private var isUntouched = true
+    /// What a game's box held before this message.
+    private var earlierMessages: String?
     /// What the tidying step is doing right now, for the label.
     private var step = Tone.clean
     /// Whether there is an AI to change the tone with. Looked up when the keyboard appears.
@@ -134,6 +138,8 @@ final class KeyboardViewController: UIInputViewController {
         // Tells the app's setup screens that the keyboard is on screen with Full Access.
         try? link?.keyboardSeen(at: .now)
         if mode == .opening { mode = .idle }
+        isUntouched = true
+        earlierMessages = nil
         // A recording with no keyboard driving it (this one was restarted mid-dictation):
         // end it. The app keeps what was said.
         if mode == .idle, let state = link?.readState(), state.phase == .recording, state.isListening(now: .now) {
@@ -167,6 +173,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillDisappear(animated)
         // The next time it opens may be another box, or the same one after the text was sent.
         last = nil
+        swappable = nil
         observer = nil
         timer?.invalidate()
         timer = nil
@@ -520,10 +527,38 @@ final class KeyboardViewController: UIInputViewController {
         if swappable?.typed.isStillThere(before: before) == false, isEmpty { swappable = nil }
     }
 
+    /// Whether text typed earlier can still be swapped where it stands. A box that can be read
+    /// shows that itself. A game's box keeps old messages, so there the offer runs out.
+    private func canChange(_ typed: inout TypedText) -> Bool {
+        let before = textDocumentProxy.documentContextBeforeInput
+        if isGame || (before ?? "").allSatisfy(\.isWhitespace),
+            Date.now.timeIntervalSince(lastTypedAt) > Self.changeableInGames
+        {
+            return false
+        }
+        return typed.isStillThere(before: before)
+    }
+
+    /// True in a game's chat. Games made with SDL read what is typed through a hidden box with
+    /// every typing help turned off. They fill it with spaces and never empty it, not even
+    /// between messages, and take a line break for the Return key, which sends the message.
+    private var isGame: Bool {
+        let proxy = textDocumentProxy
+        if OneLine.looksLikeGame(before: proxy.documentContextBeforeInput) { return true }
+        guard proxy.autocorrectionType == .no, case .some(.none) = proxy.autocapitalizationType else { return false }
+        return (proxy.keyboardType ?? .default) == .default && (proxy.returnKeyType ?? .default) == .default
+    }
+
+    /// True in a game when nothing of this message has been typed yet. What stands before the
+    /// cursor is then an earlier message, so no space belongs after it.
+    private var isNewGameMessage: Bool {
+        isGame && (isUntouched || textDocumentProxy.documentContextBeforeInput == earlierMessages)
+    }
+
     /// True when the box takes a single line, where a line break could send the message early.
     private var needsOneLine: Bool {
         let proxy = textDocumentProxy
-        if Brain.alwaysOneLine || OneLine.looksLikeGame(before: proxy.documentContextBeforeInput) { return true }
+        if Brain.alwaysOneLine || isGame { return true }
         switch proxy.returnKeyType {
         case .some(.send), .some(.search), .some(.go), .some(.done), .some(.join), .some(.next): return true
         default: return false
@@ -536,7 +571,8 @@ final class KeyboardViewController: UIInputViewController {
     private func type(_ text: String) -> String {
         let proxy = textDocumentProxy
         var text = needsOneLine ? OneLine.flatten(text) : text
-        if let last = proxy.documentContextBeforeInput?.last, !last.isWhitespace { text = " " + text }
+        if !isNewGameMessage, let last = proxy.documentContextBeforeInput?.last, !last.isWhitespace { text = " " + text }
+        isUntouched = false
         proxy.insertText(text)
         return text
     }
@@ -547,7 +583,7 @@ final class KeyboardViewController: UIInputViewController {
         guard var swap = swappable else { return }
         swappable = nil
         last = nil
-        guard swap.typed.isStillThere(before: textDocumentProxy.documentContextBeforeInput) else { return }
+        guard canChange(&swap.typed) else { return }
         replace(swap.typed.text, with: swap.raw)
         updateTyping()
     }
@@ -581,9 +617,7 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         guard var dictation = last else { return }
-        guard Date.now.timeIntervalSince(lastTypedAt) < Self.changeableFor,
-            dictation.typed.isStillThere(before: textDocumentProxy.documentContextBeforeInput)
-        else {
+        guard canChange(&dictation.typed) else {
             last = nil
             return
         }
@@ -597,9 +631,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Puts another version of the last dictation where it stands.
     private func change(to text: String) {
-        guard var dictation = last,
-            dictation.typed.isStillThere(before: textDocumentProxy.documentContextBeforeInput)
-        else {
+        guard var dictation = last, canChange(&dictation.typed) else {
             last = nil
             return
         }
@@ -710,6 +742,7 @@ final class KeyboardViewController: UIInputViewController {
         // The words are being changed by hand now, so the dictation is no longer the last thing typed.
         last = nil
         if case .notice = mode { mode = .idle }
+        isUntouched = false
         let proxy = textDocumentProxy
         let before = proxy.documentContextBeforeInput
         if key != .delete { typing.forgetCorrection() }
@@ -744,6 +777,8 @@ final class KeyboardViewController: UIInputViewController {
             if keyPad.face != .letters { keyPad.face = .letters }
         case .ret:
             proxy.insertText("\n")
+            // In a game that sent the message.
+            isUntouched = true
         case .delete:
             if !undoCorrection() { proxy.deleteBackward() }
         case .deleteWord:
@@ -802,14 +837,16 @@ final class KeyboardViewController: UIInputViewController {
         if case .notice = mode { mode = .idle }
         let proxy = textDocumentProxy
         typing.forgetCorrection()
+        let isNew = isNewGameMessage
+        isUntouched = false
         // A word half typed and then swiped after is ended first.
-        if !TypingRules.currentWord(before: proxy.documentContextBeforeInput).isEmpty { proxy.insertText(" ") }
+        if !isNew, !TypingRules.currentWord(before: proxy.documentContextBeforeInput).isEmpty { proxy.insertText(" ") }
         let before = proxy.documentContextBeforeInput ?? ""
         let capital = keyPad.shift != .off
         guard let word = typing.readSwipe(
             points, times: times, previous: previousWord, keys: letterKeys, capital: capital, smartQuotes: smartQuotes)
         else { return }
-        if let last = before.last, !last.isWhitespace, !"([{“‘\"'/@#".contains(last) { proxy.insertText(" ") }
+        if !isNew, let last = before.last, !last.isWhitespace, !"([{“‘\"'/@#".contains(last) { proxy.insertText(" ") }
         proxy.insertText(keyPad.shift == .locked ? word.uppercased() : word)
         if keyPad.shift == .once { keyPad.shift = .off }
         lastKeyWasSpace = false
@@ -882,6 +919,7 @@ final class KeyboardViewController: UIInputViewController {
         let proxy = textDocumentProxy
         let before = proxy.documentContextBeforeInput
         noteWhatTheBoxShows(before)
+        if isUntouched { earlierMessages = before }
         if keyPad.shift != .locked {
             let wantsCapital: Bool
             switch proxy.autocapitalizationType {
@@ -1084,7 +1122,7 @@ final class KeyboardViewController: UIInputViewController {
             "Mic \(InKeyboardDictation.isAllowed ? "ok" : "off")",
             "AI \(Brain.geminiClient != nil ? "Gemini" : (AppleRewriter.isAvailable ? "Apple" : "off"))",
             "Folder \(link == nil ? "missing" : "ok")",
-            "Box \(OneLine.looksLikeGame(before: textDocumentProxy.documentContextBeforeInput) ? "game" : (textDocumentProxy.documentContextBeforeInput == nil ? "unreadable" : "ok"))",
+            "Box \(isGame ? "game" : (textDocumentProxy.documentContextBeforeInput == nil ? "unreadable" : "ok"))",
             MemoryLog.summary,
         ]
         if inKeyboardBroken { parts.append("Recording here failed") }

@@ -4,7 +4,7 @@ import XCTest
 /// rewrites in place of the AI. What it proves is that the right words land in the box.
 @MainActor
 final class KeyboardTests: XCTestCase {
-    private let formal = "Good evening. I am unable to attend the meeting tonight. I apologise."
+    private let formal = "Good evening. I am unable to attend the meeting tonight. Thank you."
     private let shorter = "Can't come tonight, sorry."
     private let said = "um hey i cant come to the the meeting tonight sorry"
 
@@ -39,7 +39,30 @@ final class KeyboardTests: XCTestCase {
         let app = launch(["-game"])
         let chat = app.staticTexts["gameChat"]
         XCTAssertTrue(chat.waitForExistence(timeout: 20))
-        tryEveryTone(app, name: "game") { chat.label }
+        tryEveryTone(app, name: "game") { String(chat.label.dropFirst().dropLast()) }
+    }
+
+    /// A game never empties the box it reads from, so the keyboard has to know by itself where
+    /// a new message starts.
+    func testTheNextMessageInAGame() {
+        let app = launch(["-game"])
+        let chat = app.staticTexts["gameChat"]
+        let sent = app.staticTexts["gameSent"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        showSaywell(app)
+        app.buttons["tone-formal"].tap()
+        app.buttons["dictateMic"].tap()
+        expect("a formal message on one line") { chat.label == "[\(self.formal)]" }
+        XCTAssertFalse(sent.label.contains("["), "A line break sent the message early: \(sent.label)")
+
+        app.keys["return"].firstMatch.tap()
+        expect("the message sent") { chat.label == "[]" && sent.label.contains("[\(self.formal)]") }
+        app.buttons["tone-shorter"].tap()
+        RunLoop.current.run(until: Date.now + 1.5)
+        XCTAssertEqual(chat.label, "[]", "The sent message came back")
+        app.buttons["dictateMic"].tap()
+        expect("the next message, with no space in front") { chat.label == "[\(self.shorter)]" }
+        picture("game-6-next-message")
     }
 
     /// Opens the pages people set the keyboard up with, and tries the Gemini key box.
@@ -88,6 +111,8 @@ final class KeyboardTests: XCTestCase {
     }
 
     private func tryEveryTone(_ app: XCUIApplication, name: String, shown: @escaping () -> String) {
+        // The formal version has line breaks, which only an ordinary box keeps.
+        let words = { shown().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         showSaywell(app)
         picture("\(name)-1-keyboard")
         if app.buttons["tone-clean"].exists { app.buttons["tone-clean"].tap() }
@@ -98,24 +123,24 @@ final class KeyboardTests: XCTestCase {
         picture("\(name)-2-clean")
 
         app.buttons["tone-formal"].tap()
-        expect("the formal words") { shown() == self.formal }
+        expect("the formal words") { words() == self.formal }
         picture("\(name)-3-formal")
 
         app.buttons["tone-shorter"].tap()
-        expect("the shorter words") { shown() == self.shorter }
+        expect("the shorter words") { words() == self.shorter }
 
         // The exact words said, put back by the arrow.
         app.buttons["Use my exact words"].tap()
-        expect("the exact words") { shown() == self.said }
+        expect("the exact words") { words() == self.said }
 
         // The picked tone stays on for the next dictation.
         app.buttons["tone-formal"].tap()
         app.buttons["dictateMic"].tap()
-        expect("a second dictation, formal at once") { shown() == "\(self.said) \(self.formal)" }
+        expect("a second dictation, formal at once") { words() == "\(self.said) \(self.formal)" }
 
         // After typing by hand, a tone leaves the text alone.
         app.keys["k"].firstMatch.tap()
-        expect("a typed letter") { shown() == "\(self.said) \(self.formal)k" || shown() == "\(self.said) \(self.formal)K" }
+        expect("a typed letter") { words().lowercased() == "\(self.said) \(self.formal)k".lowercased() }
         let typed = shown()
         app.buttons["tone-casual"].tap()
         RunLoop.current.run(until: Date.now + 1.5)

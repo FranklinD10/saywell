@@ -90,7 +90,7 @@ enum Rewriter {
         static func rewrite(_ text: String, style: Rewrite.Style) -> String? {
             guard isOn else { return nil }
             return switch style {
-            case .formal: "Good evening. I am unable to attend the meeting tonight. I apologise."
+            case .formal: "Good evening.\n\nI am unable to attend the meeting tonight.\n\nThank you."
             case .casual: "Hey, can't make it tonight, sorry!"
             case .shorter: "Can't come tonight, sorry."
             case .fix: nil
