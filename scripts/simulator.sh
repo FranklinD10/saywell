@@ -1,5 +1,6 @@
 #!/bin/bash
 # Runs the keyboard tests on an iPad simulator that has Saywell's keyboard turned on.
+# Give it the names of tests to run only those.
 set -euo pipefail
 keyboard=io.github.franklind10.saywell.keyboard
 say() { echo "== $(date +%T) $*"; }
@@ -54,8 +55,11 @@ xcrun simctl bootstatus "$udid" -b | tail -1
 
 say "Testing"
 rm -rf Tests.xcresult
+only=()
+for name in "$@"; do only+=("-only-testing:SaywellUITests/KeyboardTests/$name"); done
 xcodebuild test-without-building -project Saywell.xcodeproj -scheme Saywell -destination "id=$udid" \
-  -derivedDataPath build -resultBundlePath Tests.xcresult -parallel-testing-enabled NO > test.log 2>&1 || status=$?
+  -derivedDataPath build -resultBundlePath Tests.xcresult -parallel-testing-enabled NO \
+  ${only[@]+"${only[@]}"} > test.log 2>&1 || status=$?
 grep -E "error:|Test Case.*(passed|failed)|TEST (SUCCEEDED|FAILED)" test.log | sort -u | cut -c1-300 || true
 
 say "Collecting pictures"

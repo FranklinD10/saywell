@@ -40,18 +40,26 @@ jobs:
           name: Saywell-${{ matrix.mac }}
           path: Saywell.ipa
   keyboard:
-    name: Try the keyboard on an iPad simulator
+    name: Try the keyboard on an iPad simulator (${{ matrix.part }})
     # Simulators hang on the Xcode 27 Macs for now, so this uses the steadier ones.
     runs-on: macos-26
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: app
+            tests: testTonesInAnOrdinaryBox testASentMessageStaysSent testSetupAndSettings
+          - part: game
+            tests: testTonesInAGame testTheNextMessageInAGame
     steps:
       - uses: actions/checkout@v7
       - run: brew install --quiet xcodegen && xcodegen generate
-      - run: bash scripts/simulator.sh
+      - run: bash scripts/simulator.sh ${{ matrix.tests }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pictures
+          name: pictures-${{ matrix.part }}
           path: |
             pictures
             build.log

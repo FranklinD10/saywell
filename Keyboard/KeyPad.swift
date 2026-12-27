@@ -546,28 +546,44 @@ final class KeyPad: UIView {
 
     // MARK: Accessibility
 
+    /// The keys as VoiceOver sees them, kept until a key changes. Made afresh each time they are
+    /// asked for, they would be gone before anyone could press one.
+    private var spokenKeys: [UIAccessibilityElement] = []
+
     override var accessibilityElements: [Any]? {
         get {
-            rows.flatMap { $0 }.map { placed in
-                let element = UIAccessibilityElement(accessibilityContainer: self)
-                element.accessibilityFrameInContainerSpace = placed.frame
-                element.accessibilityTraits = .keyboardKey
-                element.accessibilityLabel = switch placed.key {
-                case .character(let text): text
-                case .shift: "shift"
-                case .delete: "delete"
-                case .space: "space"
-                case .ret: returnTitle ?? "return"
-                case .face(.letters): "letters"
-                case .face(.numbers): "numbers"
-                case .face(.symbols): "symbols"
-                case .emoji: "emoji"
-                case .deleteWord, .moveCursor: ""
-                }
-                return element
+            let keys = rows.flatMap { $0 }
+            let isUpToDate = keys.count == spokenKeys.count && zip(keys, spokenKeys).allSatisfy { placed, spoken in
+                spoken.accessibilityFrameInContainerSpace == placed.frame
+                    && spoken.accessibilityLabel == spokenName(of: placed.key)
             }
+            if !isUpToDate {
+                spokenKeys = keys.map { placed in
+                    let element = UIAccessibilityElement(accessibilityContainer: self)
+                    element.accessibilityFrameInContainerSpace = placed.frame
+                    element.accessibilityTraits = .keyboardKey
+                    element.accessibilityLabel = spokenName(of: placed.key)
+                    return element
+                }
+            }
+            return spokenKeys
         }
         set {}
+    }
+
+    private func spokenName(of key: Key) -> String {
+        switch key {
+        case .character(let text): text
+        case .shift: "shift"
+        case .delete: "delete"
+        case .space: "space"
+        case .ret: returnTitle ?? "return"
+        case .face(.letters): "letters"
+        case .face(.numbers): "numbers"
+        case .face(.symbols): "symbols"
+        case .emoji: "emoji"
+        case .deleteWord, .moveCursor: ""
+        }
     }
 }
 

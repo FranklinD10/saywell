@@ -55,7 +55,7 @@ final class KeyboardTests: XCTestCase {
         expect("a formal message on one line") { chat.label == "[\(self.formal)]" }
         XCTAssertFalse(sent.label.contains("["), "A line break sent the message early: \(sent.label)")
 
-        app.keys["return"].firstMatch.tap()
+        press("return", in: app)
         expect("the message sent") { chat.label == "[]" && sent.label.contains("[\(self.formal)]") }
         app.buttons["tone-shorter"].tap()
         RunLoop.current.run(until: Date.now + 1.5)
@@ -96,6 +96,12 @@ final class KeyboardTests: XCTestCase {
         open("Checks", in: app)
         XCTAssertTrue(app.staticTexts["Shared folder"].waitForExistence(timeout: 10))
         picture("app-3-checks")
+    }
+
+    private func press(_ name: String, in app: XCUIApplication) {
+        let key = app.keys.matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch
+        XCTAssertTrue(key.waitForExistence(timeout: 5), "No key called \(name)")
+        if key.isHittable { key.tap() } else { key.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
     }
 
     private func open(_ row: String, in app: XCUIApplication) {
@@ -142,7 +148,7 @@ final class KeyboardTests: XCTestCase {
         expect("a second dictation, formal at once") { words() == "\(self.said) \(self.formal)" }
 
         // After typing by hand, a tone leaves the text alone.
-        app.keys["k"].firstMatch.tap()
+        press("k", in: app)
         expect("a typed letter") { words().lowercased() == "\(self.said) \(self.formal)k".lowercased() }
         let typed = shown()
         app.buttons["tone-casual"].tap()
