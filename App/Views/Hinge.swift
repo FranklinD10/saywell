@@ -40,6 +40,7 @@ struct HingeReader: UIViewRepresentable {
         let view = UIView()
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
+        #if compiler(>=6.4)  // Xcode 27, the first that knows the hinge.
         if #available(iOS 27.1, *) {
             view.addInteraction(
                 UIHingeInteraction { [hinge] _, update in
@@ -47,6 +48,7 @@ struct HingeReader: UIViewRepresentable {
                     MainActor.assumeIsolated { hinge.report(angle) }
                 })
         }
+        #endif
         return view
     }
 

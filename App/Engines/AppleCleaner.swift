@@ -16,13 +16,24 @@ final class AppleCleaner: Cleaner {
         let session = LanguageModelSession(
             // The message wording was tuned for this model: see docs/superpowers/model-shortlist.md.
             model: Self.model, instructions: CleanupPrompt.instructionsWithExamples(for: .message))
-        let options = GenerationOptions(
-            samplingMode: .greedy, maximumResponseTokens: TokenBudget.maxOutputTokens(for: raw))
+        let options = GenerationOptions.steady(maxTokens: TokenBudget.maxOutputTokens(for: raw))
         var latest = ""
         for try await snapshot in session.streamResponse(to: CleanupPrompt.user(raw), options: options) {
             latest = snapshot.content
             onPartial(latest)
         }
         return latest
+    }
+}
+
+extension GenerationOptions {
+    /// The likeliest words each time, so the same text always comes out the same way.
+    static func steady(maxTokens: Int) -> GenerationOptions {
+        #if compiler(>=6.4)
+            GenerationOptions(samplingMode: .greedy, maximumResponseTokens: maxTokens)
+        #else
+            // Xcode 26's name for it. The simulator tests are built with that one.
+            GenerationOptions(sampling: .greedy, maximumResponseTokens: maxTokens)
+        #endif
     }
 }

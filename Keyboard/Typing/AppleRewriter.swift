@@ -10,8 +10,7 @@ enum AppleRewriter {
     static func answer(to text: String, style: Rewrite.Style) async throws -> String {
         // A fresh session each time, so nothing from an earlier rewrite carries over.
         let session = LanguageModelSession(model: AppleCleaner.model, instructions: Rewrite.instructions(for: style))
-        let options = GenerationOptions(
-            samplingMode: .greedy, maximumResponseTokens: TextStats.words(text).count * 3 + 40)
+        let options = GenerationOptions.steady(maxTokens: TextStats.words(text).count * 3 + 40)
         var latest = ""
         // Streamed so that it stops at once when it is cancelled or runs out of time.
         for try await snapshot in session.streamResponse(to: Rewrite.user(text), options: options) {

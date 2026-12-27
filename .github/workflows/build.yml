@@ -5,9 +5,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   logic:
     name: Test the logic
@@ -39,8 +36,9 @@ jobs:
           path: Saywell.ipa
   keyboard:
     name: Try the keyboard on an iPad simulator
-    runs-on: xcode-27
-    timeout-minutes: 30
+    # Simulators hang on the Xcode 27 Macs for now, so this uses the steadier ones.
+    runs-on: macos-26
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - run: brew install --quiet xcodegen && xcodegen generate
