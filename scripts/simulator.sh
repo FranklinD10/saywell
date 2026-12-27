@@ -14,16 +14,24 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
 found.sort()
 print(found[-1][3]) if found else sys.exit("no iPad simulator")
 print(found[-1][2], found[-1][0], file=sys.stderr)')
+# The simulator starts while the app is being built.
 xcrun simctl boot "$udid" || true
+status=0
+xcodebuild build-for-testing -project Saywell.xcodeproj -scheme Saywell -destination "id=$udid" \
+  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || status=$?
+if [ $status -ne 0 ]; then
+  grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u | cut -c1-300 || true
+  exit $status
+fi
 xcrun simctl bootstatus "$udid" -b | tail -1
+# iOS only keeps a keyboard in its list when the app that brings it is there.
+xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/Saywell.app
 xcrun simctl spawn "$udid" defaults write -g AppleKeyboards -array \
   "io.github.franklind10.saywell.keyboard" "en_US@sw=QWERTY;hw=Automatic"
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 rm -rf Tests.xcresult
-status=0
-xcodebuild test -project Saywell.xcodeproj -scheme Saywell -destination "id=$udid" -derivedDataPath build \
-  -resultBundlePath Tests.xcresult -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
-  > test.log 2>&1 || status=$?
+xcodebuild test-without-building -project Saywell.xcodeproj -scheme Saywell -destination "id=$udid" \
+  -derivedDataPath build -resultBundlePath Tests.xcresult -parallel-testing-enabled NO > test.log 2>&1 || status=$?
 grep -E "error:|Test Case.*(passed|failed)|XCTAssert|TEST (SUCCEEDED|FAILED)|Didn't see" test.log | sort -u | cut -c1-300 || true
 mkdir -p pictures
 xcrun xcresulttool export attachments --path Tests.xcresult --output-path pictures || true

@@ -28,6 +28,11 @@ enum DictateLink {
         }
     }
 
+    /// Settings the app and the keyboard both read. Without a shared folder, each keeps its own.
+    static var defaults: UserDefaults {
+        link == nil ? .standard : UserDefaults(suiteName: group) ?? .standard
+    }
+
     static func post(_ name: String) {
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(name as CFString), nil, nil, true)

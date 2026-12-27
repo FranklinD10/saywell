@@ -25,6 +25,43 @@ final class KeyboardTests: XCTestCase {
         tryEveryTone(app, name: "game") { chat.label }
     }
 
+    /// Opens the pages people set the keyboard up with, and tries the Gemini key box.
+    func testSetupAndSettings() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestFakes", "-onboardingStep", "keyboardSetup"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Turn on Saywell."].waitForExistence(timeout: 20))
+        picture("app-1-setup")
+
+        app.launchArguments = ["-uiTestFakes"]
+        app.launch()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        open("AI for tidying and tones", in: app)
+        let gemini = app.descendants(matching: .any)["Gemini, online"].firstMatch
+        XCTAssertTrue(gemini.waitForExistence(timeout: 10))
+        gemini.tap()
+        let box = app.secureTextFields.firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 10), "No box for the key")
+        picture("app-2-gemini")
+        app.descendants(matching: .any)["Apple, on this iPad"].firstMatch.tap()
+        XCTAssertTrue(box.waitForNonExistence(withTimeout: 10), "The key box stayed after going back to Apple")
+
+        let back = app.navigationBars.buttons.firstMatch
+        if back.exists, back.isHittable { back.tap() }
+        open("Checks", in: app)
+        XCTAssertTrue(app.staticTexts["Shared folder"].waitForExistence(timeout: 10))
+        picture("app-3-checks")
+    }
+
+    private func open(_ row: String, in app: XCUIApplication) {
+        let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 10), "No row called \(row)")
+        found.tap()
+    }
+
     private func launch(_ extra: [String]) -> XCUIApplication {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()

@@ -10,7 +10,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     # iPhone and iPad.
     TARGETED_DEVICE_FAMILY: "1,2"
-    # Never change these: AltStore treats a new ID as a different app.
+    # Never change this: an iPad treats a new ID as a different app.
     APP_ID: io.github.franklind10.saywell
 packages:
   DictationCore:

@@ -13,8 +13,7 @@
         init() {
             // Tells the keyboard to use a set sentence and set rewrites: a simulator has neither
             // a voice nor Apple's AI.
-            UserDefaults(suiteName: DictateLink.group)?
-                .set(ProcessInfo.processInfo.arguments.contains("-scripted"), forKey: "scripted")
+            DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-scripted"), forKey: "scripted")
         }
 
         var body: some View {
@@ -66,7 +65,7 @@
         @MainActor final class Coordinator: NSObject {
             static let padding = String(repeating: " ", count: 64)
             private let chat: Binding<String>
-            private var committed = padding
+            private var committed = Coordinator.padding
 
             init(chat: Binding<String>) { self.chat = chat }
 

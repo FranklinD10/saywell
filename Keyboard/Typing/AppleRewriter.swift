@@ -85,7 +85,7 @@ enum Rewriter {
     /// Stand-ins for the voice and the AI, which a simulator doesn't have. Only in debug builds,
     /// and only when a test asks for them.
     enum Scripted {
-        static var isOn: Bool { UserDefaults(suiteName: DictateLink.group)?.bool(forKey: "scripted") == true }
+        static var isOn: Bool { DictateLink.defaults.bool(forKey: "scripted") }
         static let speech = "um hey i cant come to the the meeting tonight sorry"
 
         static func rewrite(_ text: String, style: Rewrite.Style) -> String? {

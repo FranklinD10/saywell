@@ -37,12 +37,12 @@ final class KeyboardViewController: UIInputViewController {
     }
     private var observer: DarwinObserver?
     private var timer: Timer?
-    private let memory = UserDefaults(suiteName: DictateLink.group)
+    private let memory: UserDefaults? = DictateLink.defaults
 
     /// The tone every dictation is typed in, until another is picked.
     private var tone: Tone {
-        get { (memory ?? .standard).string(forKey: "tone").flatMap(Tone.init) ?? .clean }
-        set { (memory ?? .standard).set(newValue.rawValue, forKey: "tone") }
+        get { UserDefaults.standard.string(forKey: "tone").flatMap(Tone.init) ?? .clean }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "tone") }
     }
     /// The dictation typed last, so that picking a tone can change it where it stands.
     private var last: LastDictation?

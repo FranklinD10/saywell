@@ -19,31 +19,42 @@ import Testing
 
     @Test func textAtTheCursorCanBeSwapped() {
         var typed = TypedText(" See you soon.")
-        #expect(typed.isStillThere(before: "Hello. See you soon."))
-        #expect(!typed.isStillThere(before: "Hello. See you soon. Bye"))
+        let check1 = typed.isStillThere(before: "Hello. See you soon.")
+        #expect(check1)
+        let check2 = typed.isStillThere(before: "Hello. See you soon. Bye")
+        #expect(!check2)
     }
 
     @Test func aBoxThatWasEmptiedNoLongerHoldsIt() {
         // Seen once, then the message was sent and the box is empty.
         var typed = TypedText("See you soon.")
-        #expect(typed.isStillThere(before: "See you soon."))
-        #expect(!typed.isStillThere(before: nil))
-        #expect(!typed.isStillThere(before: ""))
+        let check3 = typed.isStillThere(before: "See you soon.")
+        #expect(check3)
+        let check4 = typed.isStillThere(before: nil)
+        #expect(!check4)
+        let check5 = typed.isStillThere(before: "")
+        #expect(!check5)
     }
 
     @Test func aBoxThatCannotBeReadIsTrusted() {
         var typed = TypedText("See you soon.")
-        #expect(typed.isStillThere(before: nil))
-        #expect(typed.isStillThere(before: ""))
+        let check6 = typed.isStillThere(before: nil)
+        #expect(check6)
+        let check7 = typed.isStillThere(before: "")
+        #expect(check7)
         // A game pads its hidden box with spaces and shows the text after them.
-        #expect(typed.isStillThere(before: String(repeating: " ", count: 64) + "See you soon."))
-        #expect(!typed.isStillThere(before: String(repeating: " ", count: 64)))
+        let check8 = typed.isStillThere(before: String(repeating: " ", count: 64) + "See you soon.")
+        #expect(check8)
+        let check9 = typed.isStillThere(before: String(repeating: " ", count: 64))
+        #expect(!check9)
     }
 
     @Test func onlyTheEndOfALongTextIsShown() {
         var typed = TypedText("I will be there at eight. Please wait for me by the gate.")
-        #expect(typed.isStillThere(before: "Please wait for me by the gate."))
-        #expect(!typed.isStillThere(before: "gate"))
+        let check10 = typed.isStillThere(before: "Please wait for me by the gate.")
+        #expect(check10)
+        let check11 = typed.isStillThere(before: "gate")
+        #expect(!check11)
     }
 
     @Test func lineBreaksBecomeSpaces() {

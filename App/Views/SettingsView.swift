@@ -35,6 +35,8 @@ struct SettingsView: View {
     var highlighted: SettingsPage?
     @State private var confirmingClear = false
     @State private var oneLine = Brain.alwaysOneLine
+    /// Watched, so that the row changes as soon as another AI is picked.
+    @AppStorage("brain", store: DictateLink.defaults) private var brain = Brain.apple.rawValue
     var body: some View {
         Form {
             Section {
@@ -47,7 +49,7 @@ struct SettingsView: View {
 
             Section {
                 pageLink(.brain) {
-                    settingRow("sparkles", "AI for tidying and tones", value: Brain.choice == .gemini ? "Gemini" : "Apple")
+                    settingRow("sparkles", "AI for tidying and tones", value: brain == Brain.gemini.rawValue ? "Gemini" : "Apple")
                 }
             } footer: {
                 Text("Apple's AI works on this iPad without internet. Gemini is optional and works online.")

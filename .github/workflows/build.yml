@@ -11,7 +11,8 @@ concurrency:
 jobs:
   logic:
     name: Test the logic
-    runs-on: xcode-27
+    # Plain Swift, so an ordinary Mac will do. The Xcode 27 ones are fewer and slower to get.
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -50,4 +51,5 @@ jobs:
           name: pictures
           path: |
             pictures
+            build.log
             test.log

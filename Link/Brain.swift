@@ -7,7 +7,7 @@ import Security
 enum Brain: String, CaseIterable {
     case apple, gemini
 
-    nonisolated(unsafe) private static let shared = UserDefaults(suiteName: DictateLink.group) ?? .standard
+    nonisolated(unsafe) private static let shared = DictateLink.defaults
 
     static var choice: Brain {
         get { shared.string(forKey: "brain").flatMap(Brain.init) ?? .apple }
