@@ -35,6 +35,7 @@ struct SettingsView: View {
     var highlighted: SettingsPage?
     @State private var confirmingClear = false
     @State private var oneLine = Brain.alwaysOneLine
+    @State private var recordsFromApp = false
     /// Watched, so that the row changes as soon as another AI is picked.
     @AppStorage("brain", store: DictateLink.defaults) private var brain = Brain.apple.rawValue
     var body: some View {
@@ -67,6 +68,23 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             } footer: {
                 Text("The dictionary fixes names the transcriber gets wrong.")
+            }
+
+            Section {
+                Toggle("Record from the app", isOn: $recordsFromApp)
+                    .onChange(of: recordsFromApp) { _, on in
+                        guard on != model.bridge.isListening else { return }
+                        Task {
+                            if on { await model.bridge.startListening() } else { await model.bridge.stopListening() }
+                            recordsFromApp = model.bridge.isListening
+                        }
+                    }
+                    .onChange(of: model.bridge.isListening, initial: true) { _, on in recordsFromApp = on }
+                if let problem = model.bridge.problem {
+                    Text(problem).font(.footnote).foregroundStyle(.red)
+                }
+            } footer: {
+                Text("The keyboard normally records by itself. If that stops the sound of a game, turn this on and go back to the game: other sound then keeps playing. Saywell holds the mic until an hour after your last dictation, and iOS shows an orange dot meanwhile.")
             }
 
             Section {

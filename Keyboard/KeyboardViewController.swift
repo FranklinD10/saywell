@@ -223,7 +223,9 @@ final class KeyboardViewController: UIInputViewController {
                     return
                 }
             #endif
-            if !inKeyboardBroken, InKeyboardDictation.isAllowed {
+            // While the app holds the microphone, it records. Someone turned that on for a game
+            // whose sound stops when the keyboard records, and two recorders can block each other.
+            if !appIsListening, !inKeyboardBroken, InKeyboardDictation.isAllowed {
                 startRecordingHere()
                 return
             }
@@ -235,7 +237,7 @@ final class KeyboardViewController: UIInputViewController {
                         : "Open the Saywell app once and allow the microphone, then try again.")
                 return
             }
-            if link.readState()?.isListening(now: .now) == true {
+            if appIsListening {
                 start()
             } else {
                 try? link.requestStart(at: .now)
@@ -245,6 +247,8 @@ final class KeyboardViewController: UIInputViewController {
             break
         }
     }
+
+    private var appIsListening: Bool { link?.readState()?.isListening(now: .now) == true }
 
     private func cancelTapped() {
         if recordingHere {
@@ -1125,6 +1129,7 @@ final class KeyboardViewController: UIInputViewController {
             "Box \(isGame ? "game" : (textDocumentProxy.documentContextBeforeInput == nil ? "unreadable" : "ok"))",
             MemoryLog.summary,
         ]
+        if appIsListening { parts.append("App records") }
         if inKeyboardBroken { parts.append("Recording here failed") }
         mode = .notice(parts.joined(separator: " · "))
     }

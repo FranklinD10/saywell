@@ -79,6 +79,8 @@ final class KeyboardTests: XCTestCase {
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
+        XCTAssertTrue(app.switches["Record from the app"].waitForExistence(timeout: 10))
+        picture("app-0-settings")
         open("AI for tidying and tones", in: app)
         let gemini = app.descendants(matching: .any)["Gemini, online"].firstMatch
         XCTAssertTrue(gemini.waitForExistence(timeout: 10))
@@ -98,7 +100,8 @@ final class KeyboardTests: XCTestCase {
 
     private func open(_ row: String, in app: XCUIApplication) {
         let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
-        XCTAssertTrue(found.waitForExistence(timeout: 10), "No row called \(row)")
+        for _ in 0..<3 where !found.waitForExistence(timeout: 5) { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertTrue(found.waitForExistence(timeout: 5), "No row called \(row)")
         found.tap()
     }
 
