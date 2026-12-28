@@ -1,4 +1,5 @@
 import DictationCore
+import Foundation
 import FoundationModels
 import Synchronization
 
