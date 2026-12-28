@@ -1,10 +1,31 @@
 import Foundation
 
 /// How a dictation should read once it is typed. The speaker's pick stays on until changed.
-public enum Tone: String, CaseIterable, Sendable, Codable {
+public enum Tone: Hashable, Sendable {
     /// Tidied only: the speaker's own words.
     case clean
     case formal, casual, shorter
+    case own(OwnTone)
+
+    /// The ones that are always there.
+    public static let allCases: [Tone] = [.clean, .formal, .casual, .shorter]
+
+    /// What a pick is remembered by.
+    public var key: String {
+        switch self {
+        case .clean: "clean"
+        case .formal: "formal"
+        case .casual: "casual"
+        case .shorter: "shorter"
+        case .own(let tone): "own-\(tone.id.uuidString)"
+        }
+    }
+
+    /// nil for a tone of the user's that is gone.
+    public init?(key: String, own: [OwnTone]) {
+        guard let tone = (Self.allCases + own.map(Tone.own)).first(where: { $0.key == key }) else { return nil }
+        self = tone
+    }
 
     public var title: String {
         switch self {
@@ -12,6 +33,7 @@ public enum Tone: String, CaseIterable, Sendable, Codable {
         case .formal: "Formal"
         case .casual: "Casual"
         case .shorter: "Shorter"
+        case .own(let tone): tone.name
         }
     }
 
@@ -22,11 +44,18 @@ public enum Tone: String, CaseIterable, Sendable, Codable {
         case .formal: .formal
         case .casual: .casual
         case .shorter: .shorter
+        case .own(let tone): .own(tone)
         }
     }
 
     /// Shown while the rewrite runs.
-    public var working: String { style == nil ? "Tidying up" : "Making it \(rawValue)" }
+    public var working: String {
+        switch self {
+        case .clean: "Tidying up"
+        case .own(let tone): "Changing it to \(tone.name)"
+        default: "Making it \(key)"
+        }
+    }
 }
 
 /// Text the keyboard typed, remembered so that it can be swapped for another version later.
@@ -82,10 +111,17 @@ public struct LastDictation: Sendable, Equatable {
 /// Boxes that hold a single line, such as a game's chat, where a line break sends the message.
 public enum OneLine {
     public static func flatten(_ text: String) -> String {
-        text.split(whereSeparator: \.isNewline)
+        text.replacingOccurrences(of: "\t", with: " ").split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
+    }
+
+    /// Adds what was said next to a dictation that isn't typed yet.
+    public static func joined(_ first: String, _ next: String) -> String {
+        let (first, next) = (first.trimmingCharacters(in: .whitespacesAndNewlines), next.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let last = first.last, !next.isEmpty else { return first + next }
+        return first + (last.isLetter || last.isNumber ? ". " : " ") + next
     }
 
     /// Games built with SDL type through a hidden box that they pad with a long run of spaces.

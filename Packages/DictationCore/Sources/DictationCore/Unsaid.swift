@@ -5,20 +5,22 @@ import Foundation
 /// typed, so whatever is left in it gets sent.
 public enum Unsaid {
     /// The answer with only what was said. nil when a blank stands inside a sentence, where it
-    /// can't be taken out without breaking the message, and when nothing else is left.
-    public static func strip(_ answer: String, original: String) -> String? {
+    /// can't be taken out without breaking the message, and when nothing else is left. `mayAdd` is
+    /// what a tone of the user's own asks for, such as calling people "sir".
+    public static func strip(_ answer: String, original: String, mayAdd: String = "") -> String? {
         let said = Said(original)
+        let known = mayAdd.isEmpty ? said : Said(original + "\n" + mayAdd)
         var text = answer.replacingOccurrences(of: "\r\n", with: "\n").trimmed
         if !said.has("subject") { text = text.changing(#"(?i)^subject:[^\n]*\n+"#, to: "") }
-        if text.contains(where: \.isPicture), !said.text.contains(where: \.isPicture) {
+        if text.contains(where: \.isPicture), !known.text.contains(where: \.isPicture), !known.has("emoji", "emojis") {
             text = String(text.filter { !$0.isPicture }).changing(" {2,}", to: " ").changing(#" +(?=[.,!?\n]|$)"#, to: "").trimmed
         }
         if !said.agrees {
             let rest = text.changing(#"(?i)^(?:certainly|of course|absolutely|sure(?: thing)?|understood|noted|very well)\s*[,.!:]\s+(?=\S)"#, to: "")
             if rest != text { text = rest.prefix(1).uppercased() + rest.dropFirst() }
         }
-        text = withoutOpening(text, said: said)
-        guard let closed = withoutClosing(text, said: said) else { return nil }
+        text = withoutOpening(text, said: known)
+        guard let closed = withoutClosing(text, said: known) else { return nil }
         text = closed
         text = withoutBlankLines(text, said: said)
         guard !hasBlank(text, original: original), !TextStats.words(text).isEmpty else { return nil }

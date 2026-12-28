@@ -219,6 +219,14 @@ public struct KeyboardLink: Sendable {
         read(PersonalDictionary.self, from: dictionaryURL)
     }
 
+    // MARK: The user's own tones
+
+    private var tonesURL: URL { directory.appendingPathComponent("tones.json") }
+
+    public func writeTones(_ tones: [OwnTone]) throws { try write(tones, to: tonesURL) }
+
+    public func readTones() -> [OwnTone] { read([OwnTone].self, from: tonesURL) ?? [] }
+
     // MARK: What was learned about the speaker
 
     /// The app and the keyboard each write a file of their own, so neither overwrites the other's.

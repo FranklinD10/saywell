@@ -5,14 +5,16 @@ import Foundation
 /// not an answer to it. People send the text without reading it again, so when in doubt the answer
 /// is no, and their own words are typed.
 enum SameMeaning {
-    /// `mayLeaveOut` is for the tone that makes a message shorter.
-    static func isKept(said: String, written: String, mayLeaveOut: Bool = false) -> Bool {
+    /// `mayLeaveOut` is for the tone that makes a message shorter, `mayAdd` for a tone of the user's
+    /// own: what they put into it may be in the text without having been said.
+    static func isKept(said: String, written: String, mayLeaveOut: Bool = false, mayAdd: String = "") -> Bool {
         let (said, written) = (plain(said), plain(written))
+        let known = mayAdd.isEmpty ? said : said + "\n" + plain(mayAdd)
         return !isRefusal(written, said: said) && !isAnswer(written, to: said)
             && deniesAlike(said: said, written: written)
-            && numbersMatch(said: said, written: written, mayLeaveOut: mayLeaveOut)
-            && newNames(in: written, said: said).isEmpty && !namesNewTime(written, said: said)
-            && (mayLeaveOut || !isCutShort(written, said: said))
+            && numbersMatch(said: said, written: written, mayLeaveOut: mayLeaveOut, known: known)
+            && newNames(in: written, said: known).isEmpty && !namesNewTime(written, said: known)
+            && (mayLeaveOut || !mayAdd.isEmpty || !isCutShort(written, said: said))
     }
 
     private static func plain(_ text: String) -> String {
@@ -305,9 +307,9 @@ enum SameMeaning {
         }
     }
 
-    static func numbersMatch(said: String, written: String, mayLeaveOut: Bool = false) -> Bool {
+    static func numbersMatch(said: String, written: String, mayLeaveOut: Bool = false, known: String? = nil) -> Bool {
         let (before, after) = (Numbers(said), Numbers(written))
-        guard before.knows(after) else { return false }
+        guard before.knows(after) || (known.map { $0 != said && Numbers($0).knows(after) } ?? false) else { return false }
         // "At five, no, six" loses its five on purpose.
         let isCorrected = TextStats.hasCorrectionMarker(said) || said.matches(#"(?i)\bno\b"#)
         return mayLeaveOut || isCorrected || after.knows(before)
