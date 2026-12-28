@@ -21,6 +21,7 @@ final class DictionaryModel {
             entries = Self.starter
             try? store.save(PersonalDictionary(entries: entries))
         }
+        if WordShelf.add(to: &entries) { persist() }
         snapshot.set(PersonalDictionary(entries: entries))
         share()
     }

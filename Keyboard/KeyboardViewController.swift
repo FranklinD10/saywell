@@ -270,9 +270,9 @@ final class KeyboardViewController: UIInputViewController {
         #endif
         buildLayout()
         lap("built")
-        typing.load(from: self, dictionary: link?.readDictionary())
+        typing.load(from: self, dictionary: WordShelf.forTheKeyboard())
         lap("words")
-        ownTones = DictateLink.place.readTones()
+        ownTones = ToneShelf.read()
         render()
         lap("shown")
     }
@@ -291,7 +291,7 @@ final class KeyboardViewController: UIInputViewController {
         Task { [weak self] in await self?.lookAround() }
         placeGlobe()
         nameReturn()
-        ownTones = DictateLink.place.readTones()
+        ownTones = ToneShelf.read()
         // Tells the app's setup screens that the keyboard is on screen with Full Access.
         try? link?.keyboardSeen(at: .now)
         if mode == .opening { mode = .idle }
@@ -585,7 +585,7 @@ final class KeyboardViewController: UIInputViewController {
         recorder.onEvent = { [weak self] event in self?.handle(event) }
         MemoryLog.note("mic-tapped")
         Rewriter.getReady(for: waiting?.tone ?? tone)
-        recorder.start(dictionary: link?.readDictionary())
+        recorder.start(dictionary: WordShelf.forTheKeyboard())
     }
 
     private func handle(_ event: InKeyboardDictation.Event) {

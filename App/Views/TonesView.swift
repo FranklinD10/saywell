@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The tones the user made, and a place to see what every tone makes of a message.
 struct TonesView: View {
-    @State private var tones = DictateLink.place.readTones()
+    @State private var tones = ToneShelf.read()
     @State private var editing: OwnTone?
     @State private var couldNotSave = false
     @State private var message = ""

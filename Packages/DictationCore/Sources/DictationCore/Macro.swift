@@ -96,22 +96,7 @@ public struct MacroList: Codable, Equatable, Sendable {
 
     /// Adds what came with the app. True when there was something new. A corrected one takes the
     /// place of the one before, unless the user changed that.
-    public mutating func take(_ supplied: [Macro]) -> Bool {
-        var isNew = false
-        for one in supplied {
-            let before = taken.first { $0.id == one.id }
-            guard before != one else { continue }
-            isNew = true
-            taken.removeAll { $0.id == one.id }
-            taken.append(one)
-            if let index = macros.firstIndex(where: { $0.id == one.id }) {
-                if macros[index] == before { macros[index] = one }
-            } else if before == nil {
-                macros.append(one)
-            }
-        }
-        return isNew
-    }
+    public mutating func take(_ supplied: [Macro]) -> Bool { Supplied.add(supplied, taken: &taken, to: &macros) }
 
     /// The headings, in the order they first appear.
     public var groups: [String] {

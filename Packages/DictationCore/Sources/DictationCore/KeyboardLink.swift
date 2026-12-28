@@ -227,6 +227,13 @@ public struct KeyboardLink: Sendable {
 
     public func readTones() -> [OwnTone] { read([OwnTone].self, from: tonesURL) ?? [] }
 
+    private var takenURL: URL { directory.appendingPathComponent("taken.json") }
+
+    /// Which tones and words that came inside the app have been taken over already.
+    public func writeTaken(_ taken: Supplied) throws { try write(taken, to: takenURL) }
+
+    public func readTaken() -> Supplied { read(Supplied.self, from: takenURL) ?? Supplied() }
+
     // MARK: Macros, copied texts and the message being written
 
     private var macrosURL: URL { directory.appendingPathComponent("macros.json") }
