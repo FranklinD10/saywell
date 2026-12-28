@@ -3,6 +3,7 @@ import SwiftUI
 
 /// A screen that opens from Settings.
 enum SettingsPage: Hashable {
+    case voice
     case dictionary
     case brain
     case checks
@@ -17,6 +18,7 @@ struct SettingsPageView: View {
 
     var body: some View {
         switch page {
+        case .voice: VoiceView(model: model)
         case .dictionary: DictionaryView(model: model)
         case .brain: BrainView()
         case .checks: ChecksView()
@@ -46,6 +48,12 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
+            }
+
+            Section {
+                pageLink(.voice) { settingRow("waveform", "Voice training", value: voiceValue) }
+            } footer: {
+                Text("Read some lines and Saywell learns your accent. It also learns from the words you correct.")
             }
 
             Section {
@@ -150,6 +158,12 @@ struct SettingsView: View {
         } else {
             NavigationLink(value: page) { label() }
         }
+    }
+
+    private var voiceValue: String {
+        let count = model.voice.learned.count
+        if count > 0 { return count == 1 ? "1 word learned" : "\(count) words learned" }
+        return model.voice.recordingCount == 0 ? "Start" : "Go on"
     }
 
     private var wordCount: String {

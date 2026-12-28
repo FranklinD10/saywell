@@ -108,7 +108,7 @@ struct BrainView: View {
     }
 
     private func check() {
-        guard let gemini = Brain.geminiClient else { return }
+        guard let gemini = Brain.geminiClient() else { return }
         status = .checking
         Task {
             do {

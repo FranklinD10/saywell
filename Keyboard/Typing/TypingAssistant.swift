@@ -63,6 +63,8 @@ final class TypingAssistant {
     private var checker = SystemSpellChecker(known: [])
     /// The English word model, memory-mapped (about 3.6 MB of file, little of it resident).
     private let english = EnglishTyping()
+    /// Judges which of two words fits a sentence.
+    var sense: WordSense { WordSense(english) }
     /// The emoji catalog, memory-mapped; read for the panel and for the strip's emoji.
     let emojiIndex = EmojiIndex()
     /// Where each letter of the word being typed was tapped. Empty when the word wasn't typed

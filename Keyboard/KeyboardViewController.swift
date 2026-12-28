@@ -47,6 +47,8 @@ final class KeyboardViewController: UIInputViewController {
     /// The dictation typed last, so that picking a tone can change it where it stands.
     private var last: LastDictation?
     private var lastTypedAt = Date.distantPast
+    /// Follows the last dictation in its box, to learn from the words put right by hand.
+    private var watch: CorrectionWatch?
     /// How long a dictation can still be changed in a game, which can't say that it was sent.
     private static let changeableInGames: TimeInterval = 120
     /// Until something is typed after the keyboard opens. Only matters in a game: see `isGame`.
@@ -173,6 +175,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        learnFromCorrections()
         // The next time it opens may be another box, or the same one after the text was sent.
         last = nil
         swappable = nil
@@ -287,6 +290,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: Recording inside the keyboard
 
     private func startRecordingHere() {
+        learnFromCorrections()
         swappable = nil
         last = nil
         preview.text = ""
@@ -469,10 +473,32 @@ final class KeyboardViewController: UIInputViewController {
     /// step fails, what the step before it made is typed, so nothing said is ever lost.
     private func finish(raw: String, id: UUID, recordedHereAt: Date? = nil) {
         memory?.set(id.uuidString, forKey: "lastTyped")
-        preview.text = raw
+        learnFromCorrections()
+        // Words this speaker is known to be misheard on are put right first.
+        let heard = DictateLink.place.readVoice().correct(raw, sense: typing.sense)
+        preview.text = heard.text
         step = .clean
         mode = .cleaning
-        cleaning = Task { await tidyAndType(raw, id: id, recordedHereAt: recordedHereAt) }
+        cleaning = Task { await tidyAndType(heard, id: id, recordedHereAt: recordedHereAt) }
+    }
+
+    /// Remembers which words of the last dictation were put right by hand.
+    private func learnFromCorrections() {
+        guard let done = watch else { return }
+        watch = nil
+        let place = DictateLink.place
+        var mine = place.readVoice(.keyboard)
+        if done.teach(&mine, known: place.readVoice(.app).mishearings) { try? place.writeVoice(mine, .keyboard) }
+    }
+
+    /// Notes how the last dictation looks in its box now.
+    private func followCorrections() {
+        guard watch != nil else { return }
+        let proxy = textDocumentProxy
+        let box = String((proxy.documentContextBeforeInput ?? "").suffix(1500)) + (proxy.selectedText ?? "")
+            + (proxy.documentContextAfterInput ?? "").prefix(1500)
+        watch?.look(at: box)
+        if watch?.isOver == true { learnFromCorrections() }
     }
 
     /// Takes the stutters and filler sounds out by rule, which takes no time.
@@ -480,12 +506,14 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Has the AI tidy the words. Without one (Apple Intelligence off), and whenever its answer is
     /// rejected or late, the rules still take out stutters and the like.
-    private func tidied(_ raw: String) async -> (result: CleanupResult, by: String?) {
-        let apple: (any Cleaner)? = AppleCleaner.isAvailable ? AppleCleaner() : nil
-        let gemini: (any Cleaner)? = Brain.geminiClient
+    private func tidied(_ raw: String, doubts: [VoiceMemory.Doubt] = []) async -> (result: CleanupResult, by: String?) {
+        let note = VoiceMemory.note(for: doubts)
+        let apple: (any Cleaner)? = AppleCleaner.isAvailable ? AppleCleaner(note: note) : nil
+        let gemini: (any Cleaner)? = Brain.geminiClient(note: note)
         let model = gemini ?? apple
         let result = await CleanupPipeline(
-            cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8), guardLevel: .strict
+            cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8), guardLevel: .strict,
+            doubts: doubts
         ).run(raw) { [weak self] partial in
             Task { @MainActor in
                 guard let self, self.mode == .cleaning, self.step == .clean else { return }
@@ -497,9 +525,12 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Asks the AI once at most: a tone tidies the words along the way, and a short, clear message
     /// needs no AI at all.
-    private func tidyAndType(_ raw: String, id: UUID, recordedHereAt: Date?) async {
+    private func tidyAndType(_ heard: VoiceMemory.Corrected, id: UUID, recordedHereAt: Date?) async {
         let started = Date.now
         let picked = tone
+        // With an AI to ask, the unclear words are left for it to settle.
+        let doubts = canRewrite ? heard.doubts : []
+        var raw = canRewrite ? heard.text : heard.best
         var result = await quicklyTidied(raw)
         var cleaner: String? = RuleCleanup.name
         var isTidied = true
@@ -509,7 +540,7 @@ final class KeyboardViewController: UIInputViewController {
             step = picked
             preview.text = result.text
             render()
-            switch await Rewriter.rewrite(result.text, style: style, isTone: true) {
+            switch await Rewriter.rewrite(result.text, style: style, isTone: true, doubts: doubts) {
             case .done(let answer, let remark):
                 rewritten = answer
                 note = remark
@@ -517,17 +548,31 @@ final class KeyboardViewController: UIInputViewController {
             case .failed(let why):
                 note = "\(why) Your own words were typed."
             }
-        } else if !QuickTidy.isEnough(result.text) {
-            (result, cleaner) = await tidied(raw)
+        } else if !doubts.isEmpty || !QuickTidy.isEnough(result.text) {
+            (result, cleaner) = await tidied(raw, doubts: doubts)
+        }
+        // The AI said nothing, so the likely words are taken.
+        if !doubts.isEmpty, rewritten == nil, cleaner == RuleCleanup.name || cleaner == nil || result.status == .uncleaned {
+            raw = heard.best
+            result = await quicklyTidied(raw)
         }
         guard !Task.isCancelled, mode == .cleaning else { return }
         let text = rewritten ?? result.text
+        // What the AI made of the unclear words counts as what was said.
+        let settled = VoiceMemory.chosen(doubts, by: text)
+        if !settled.isEmpty {
+            raw = VoiceMemory.settled(raw, doubts: doubts, by: text)
+            result.text = VoiceMemory.settled(result.text, doubts: doubts, by: text)
+        }
         let seconds = Date.now.timeIntervalSince(started)
         MemoryLog.note(String(format: "typed tone=%@ by=%@ after=%.1fs%@", picked.rawValue, rewritten == nil ? cleaner ?? "-" : "ai", seconds, note == nil ? "" : " noted"))
         cleaning = nil
         let typed = type(text)
         last = LastDictation(raw: raw, clean: result.text, isTidied: isTidied, typed: typed)
         setSwap(typed: typed, raw: raw, isSame: text == raw)
+        watch = CorrectionWatch(
+            typed: typed, heard: raw,
+            swapped: heard.swapped + settled.map { Mishearing(heard: $0.heard, meant: $0.meant, isCertain: false) })
         let outcome = LinkResult(dictationID: id, run: result, cleanerName: cleaner, seconds: seconds)
         if let recordedHereAt {
             save(raw: raw, id: id, startedAt: recordedHereAt, result: outcome)
@@ -674,6 +719,7 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         let typed = replace(dictation.typed.text, with: text)
+        watch = CorrectionWatch(typed: typed, heard: dictation.raw, swapped: [])
         last = LastDictation(raw: dictation.raw, clean: dictation.clean, isTidied: dictation.isTidied, typed: typed)
         setSwap(typed: typed, raw: dictation.raw, isSame: text == dictation.raw)
         updateTyping()
@@ -814,6 +860,9 @@ final class KeyboardViewController: UIInputViewController {
             }
             if keyPad.face != .letters { keyPad.face = .letters }
         case .ret:
+            // Where Return sends, the message is finished as it stands.
+            followCorrections()
+            if needsOneLine { learnFromCorrections() }
             proxy.insertText("\n")
             // In a game that sent the message.
             isUntouched = true
@@ -963,6 +1012,7 @@ final class KeyboardViewController: UIInputViewController {
         let proxy = textDocumentProxy
         let before = proxy.documentContextBeforeInput
         noteWhatTheBoxShows(before)
+        followCorrections()
         if isUntouched { earlierMessages = before }
         if keyPad.shift != .locked {
             let wantsCapital: Bool
@@ -1169,7 +1219,9 @@ final class KeyboardViewController: UIInputViewController {
         guard press.state == .began, !isBusy else { return }
         var parts = [
             "Mic \(InKeyboardDictation.isAllowed ? "ok" : "off")",
-            "AI \(Brain.geminiClient != nil ? "Gemini" : (AppleRewriter.isAvailable ? "Apple" : "off"))",
+            "AI \(Brain.geminiClient() != nil ? "Gemini" : (AppleRewriter.isAvailable ? "Apple" : "off"))",
+            "Speech \(SpeechEngine.current.title)",
+            "Learned \(DictateLink.place.readVoice().learned.count)",
             "Folder \(link == nil ? "missing" : "ok")",
             "Box \(isGame ? "game" : (textDocumentProxy.documentContextBeforeInput == nil ? "unreadable" : "ok"))",
             MemoryLog.summary,

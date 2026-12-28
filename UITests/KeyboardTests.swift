@@ -135,6 +135,64 @@ final class KeyboardTests: XCTestCase {
         picture("page-6-keyboard")
     }
 
+    /// Reads every line of the voice test, with set mishearings in place of a voice and engines.
+    func testVoiceTraining() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestFakes"]
+        app.launch()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let start = app.buttons["startVoiceTest"]
+        open("Voice training", in: app, showing: start)
+        picture("voice-1-page")
+        start.tap()
+        XCTAssertTrue(app.staticTexts["lineToRead"].waitForExistence(timeout: 15), "No line to read")
+        RunLoop.current.run(until: Date.now + 1)
+        picture("voice-2-reading")
+        let result = app.staticTexts["readingResult"]
+        XCTAssertTrue(result.waitForExistence(timeout: 60), "The test never finished")
+        XCTAssertTrue(result.label.contains("British"), "The wrong engine won: \(result.label)")
+        XCTAssertTrue(app.staticTexts["2 new words learned"].exists, "It learned something else")
+        picture("voice-3-result")
+        app.buttons["Done"].tap()
+        let american = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Apple, American'")).firstMatch
+        XCTAssertTrue(american.waitForExistence(timeout: 15), "The engines aren't listed")
+        picture("voice-4-engines")
+        // An engine picked by hand gets other words wrong, so other ones are learned.
+        american.tap()
+        expect("the American engine in use") { american.isSelected }
+        for _ in 0..<3 { app.collectionViews.element(boundBy: app.collectionViews.count - 1).swipeUp() }
+        picture("voice-5-learned")
+        XCTAssertTrue(app.staticTexts["tree"].exists || app.buttons["Forget three"].exists, "The new words aren't listed")
+    }
+
+    /// A word put right by hand after a dictation is remembered.
+    func testLearningFromACorrection() {
+        let app = launch([])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        showSaywell(app)
+        app.buttons["tone-clean"].tap()
+        app.buttons["dictateMic"].tap()
+        expect("the tidied words") { (box.value as? String ?? "").contains("sorry") }
+        // "Sorry" becomes "silly", which sounds much the same.
+        while (box.value as? String ?? "").contains("sorry") || (box.value as? String ?? "").contains("sorr") {
+            press("delete", in: app)
+        }
+        while (box.value as? String ?? "").last?.isLetter == true { press("delete", in: app) }
+        for letter in "silly" { press(String(letter), in: app) }
+        expect("the new word") { (box.value as? String ?? "").lowercased().hasSuffix("silly") }
+        app.buttons["dictateMic"].tap()
+        expect("a second dictation") { (box.value as? String ?? "").contains("sorry") }
+        app.buttons["dictateMic"].press(forDuration: 1.2)
+        let learned = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Learned 1'")).firstMatch
+        XCTAssertTrue(learned.waitForExistence(timeout: 5), "The correction wasn't learned")
+        picture("learned-1")
+    }
+
     private func press(_ name: String, in app: XCUIApplication) {
         let key = app.keys.matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch
         XCTAssertTrue(key.waitForExistence(timeout: 5), "No key called \(name)")

@@ -22,7 +22,9 @@ final class KeyboardBridge {
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var commandObserver: DarwinObserver?
     /// True while the dictation on screen was started by the keyboard.
-    @ObservationIgnored private(set) var fromKeyboard = false
+    @ObservationIgnored private(set) var fromKeyboard = false { didSet { onServing?(fromKeyboard) } }
+    /// Told whether the recordings are for the keyboard, which puts learned words right by itself.
+    @ObservationIgnored var onServing: (@MainActor (Bool) -> Void)?
     /// The start command being served; echoed to the keyboard so it can tell its own answers.
     @ObservationIgnored private var turn: UUID?
     @ObservationIgnored private var starting: Task<Void, Never>?

@@ -5,6 +5,9 @@ import Synchronization
 /// Cleanup with the model built into iOS. On-device only: this never uses Private Cloud Compute.
 final class AppleCleaner: Cleaner {
     let name = "apple"
+    private let note: String?
+
+    init(note: String? = nil) { self.note = note }
 
     /// Set to change what people wrote without judging it. The usual setting refuses ordinary
     /// chat from games, such as talk of a robbery or a fight.
@@ -18,7 +21,7 @@ final class AppleCleaner: Cleaner {
         let session = ReadySession.take(Self.instructions)
         let options = GenerationOptions.steady(maxTokens: TokenBudget.maxOutputTokens(for: raw))
         var latest = ""
-        for try await snapshot in session.streamResponse(to: CleanupPrompt.user(raw), options: options) {
+        for try await snapshot in session.streamResponse(to: CleanupPrompt.user(raw, note: note), options: options) {
             latest = snapshot.content
             onPartial(latest)
         }

@@ -151,6 +151,18 @@ import Testing
         #expect(memory.correct("Keep the former plan.", sense: sense).text == "Keep the former plan.")
     }
 
+    /// More typed straight after the last word says nothing about how it was heard.
+    @Test func typingOnTeachesNothing() {
+        var memory = VoiceMemory()
+        let typed = "Good evening, I am unable to attend the meeting tonight."
+        memory.learn(typed: typed, now: typed + "k")
+        memory.learn(typed: typed, now: typed + " ok see you")
+        memory.learn(typed: "Meet me at the bridge", now: "Meet me at the bridges")
+        #expect(memory.learned.map(\.id) == ["bridge > bridges"])
+        memory.learn(typed: typed, now: "Good evening, I am unable to attend the meeting toni")
+        #expect(memory.learned.count == 1)
+    }
+
     /// The app learned the pair and the keyboard sees it fail, each in a file of its own.
     @Test func theKeyboardCanOverruleTheApp() {
         let app = taught("Make it formal.", "Make it former.")

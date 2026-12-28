@@ -30,19 +30,16 @@ final class LiveSpeech {
     }
 
     private func prepare() async {
-        // Fast results: without them the first live words take about four seconds to appear.
-        let transcriber = SpeechTranscriber(
-            locale: Locale(identifier: "en-US"), transcriptionOptions: [],
-            reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
         do {
-            // The app installed the model. This reserves it for the keyboard, which takes milliseconds.
-            if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                try await request.downloadAndInstall()
-            }
-            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]),
+            // The app installed the model of the engine that was picked. Without it, the engine
+            // Saywell starts out with does the work: a download could take minutes.
+            let picked = SpeechEngine.current
+            let engine = await picked.isReady() ? picked : .standard
+            let listener = try await engine.ready(isLive: true)
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module]),
                 let inputFormat
             else { return }
-            let analyzer = SpeechAnalyzer(modules: [transcriber])
+            let analyzer = SpeechAnalyzer(modules: [listener.module])
             let (inputs, continuation) = AsyncStream<AnalyzerInput>.makeStream()
             try await analyzer.start(inputSequence: inputs)
             self.analyzer = analyzer
@@ -54,10 +51,7 @@ final class LiveSpeech {
             }
             results = Task { [weak self] in
                 do {
-                    for try await result in transcriber.results {
-                        guard let self else { return }
-                        self.onText(self.transcript.apply(String(result.text.characters), isFinal: result.isFinal))
-                    }
+                    try await listener.listen { text, isFinal in await self?.heard(text, isFinal: isFinal) }
                 } catch {
                     // Cut short by cancel(): what was heard so far stands.
                 }
@@ -69,6 +63,8 @@ final class LiveSpeech {
             // No speech model: finish() returns nothing and the keyboard says so.
         }
     }
+
+    private func heard(_ text: String, isFinal: Bool) { onText(transcript.apply(text, isFinal: isFinal)) }
 
     func append(_ pcm: Data) {
         guard analyzerFormat != nil else {

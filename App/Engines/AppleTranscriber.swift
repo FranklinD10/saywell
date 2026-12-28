@@ -1,11 +1,11 @@
 import AVFoundation
 import DictationCore
 import Speech
+import Synchronization
 
-/// Live and file transcription with Apple's on-device SpeechAnalyzer. English is pinned;
-/// there is no language detection.
+/// Live and file transcription on the device with the speech engine the user's voice test picked.
+/// English only; there is no language detection.
 final class AppleTranscriber: Transcriber, @unchecked Sendable {
-    private let locale: Locale
     private let lock = NSLock()
     private var current: Run?
     private var microphone: Microphone?
@@ -28,10 +28,6 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
     nonisolated(unsafe) static var buffersHeard = 0
     nonisolated(unsafe) static var buffersFed = 0
 
-    init(locale: Locale = Locale(identifier: "en-US")) {
-        self.locale = locale
-    }
-
     /// Asks for microphone access. Returns false when it was refused.
     static func requestMicrophone() async -> Bool {
         await AVAudioApplication.requestRecordPermission()
@@ -43,12 +39,6 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
 
     static var microphoneDenied: Bool {
         AVAudioApplication.shared.recordPermission == .denied
-    }
-
-    private static func installAssets(for modules: [any SpeechModule]) async throws {
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) {
-            try await request.downloadAndInstall()
-        }
     }
 
     // MARK: Microphone
@@ -199,22 +189,18 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
         guard await Self.requestMicrophone() else { throw TranscriberError.microphoneDenied }
         guard SpeechTranscriber.isAvailable else { throw TranscriberError.speechUnsupported }
 
-        let transcriber = SpeechTranscriber(
-            locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
         // iOS fetches its speech model the first time. Offline, that fails here.
-        do {
-            try await Self.installAssets(for: [transcriber])
-        } catch {
+        guard let listener = try? await SpeechEngine.current.ready(isLive: true) else {
             throw TranscriberError.speechModelUnavailable
         }
-        guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+        guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module])
         else { throw TranscriberError.speechModelUnavailable }
 
         let microphone = try ensureMicrophone()
         // From here on the microphone is live: any failure must hand it back.
         do {
             let run = try Run(audioURL: url, inputFormat: microphone.inputFormat, analyzerFormat: analyzerFormat)
-            let analyzer = SpeechAnalyzer(modules: [transcriber])
+            let analyzer = SpeechAnalyzer(modules: [listener.module])
             run.analyzer = analyzer
             let (inputs, inputContinuation) = AsyncStream<AnalyzerInput>.makeStream()
             run.inputContinuation = inputContinuation
@@ -222,26 +208,17 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
 
             let (events, eventContinuation) = AsyncThrowingStream<TranscriptEvent, Error>.makeStream()
             run.resultsTask = Task {
-                var confirmed = ""
-                var volatile = ""
+                let transcript = Mutex(LiveTranscript())
                 do {
-                    for try await result in transcriber.results {
-                        if Task.isCancelled { break }
-                        let text = String(result.text.characters)
-                        if result.isFinal {
-                            confirmed += text
-                            volatile = ""
-                        } else {
-                            volatile = text
-                        }
-                        eventContinuation.yield(.partial(confirmed + volatile))
+                    try await listener.listen { text, isFinal in
+                        eventContinuation.yield(.partial(transcript.withLock { $0.apply(text, isFinal: isFinal) }))
                     }
-                    eventContinuation.yield(.final(confirmed + volatile))
+                    eventContinuation.yield(.final(transcript.withLock { $0.text }))
                     eventContinuation.finish()
                 } catch {
                     if Task.isCancelled {
                         // Cut short by stop(): what was transcribed so far is the result.
-                        eventContinuation.yield(.final(confirmed + volatile))
+                        eventContinuation.yield(.final(transcript.withLock { $0.text }))
                         eventContinuation.finish()
                     } else {
                         eventContinuation.finish(throwing: error)
@@ -311,17 +288,19 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
 
     func transcribe(fileAt url: URL) async throws -> String {
         guard SpeechTranscriber.isAvailable else { throw TranscriberError.speechUnsupported }
-        let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
-        try await Self.installAssets(for: [transcriber])
-        let file = try AVAudioFile(forReading: url)
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        return try await Self.transcribe(fileAt: url, with: SpeechEngine.current.ready(isLive: false))
+    }
 
+    /// Turns a recording into text with one engine.
+    static func transcribe(fileAt url: URL, with listener: SpeechEngine.Listener) async throws -> String {
+        let file = try AVAudioFile(forReading: url)
+        // With nothing in it the engine would wait for ever.
+        guard file.length > 0 else { return "" }
+        let analyzer = SpeechAnalyzer(modules: [listener.module])
         let collecting = Task {
-            var text = ""
-            for try await result in transcriber.results where result.isFinal {
-                text += String(result.text.characters)
-            }
-            return text
+            let transcript = Mutex(LiveTranscript())
+            try await listener.listen { text, isFinal in transcript.withLock { _ = $0.apply(text, isFinal: isFinal) } }
+            return transcript.withLock { $0.text }
         }
         if let lastSample = try await analyzer.analyzeSequence(from: file) {
             try await analyzer.finalizeAndFinish(through: lastSample)

@@ -58,3 +58,30 @@
         }
     }
 #endif
+
+#if DEBUG
+    /// Stands in for the speech engines in the simulator, which has none: the American one mishears
+    /// what accents change, and the British one does better.
+    @MainActor
+    enum ScriptedEars {
+        static func voice(_ dictionary: DictionaryModel) -> VoiceModel {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FakeVoice", isDirectory: true)
+            try? FileManager.default.removeItem(at: folder)
+            try? DictateLink.place.writeVoice(VoiceMemory(), .app)
+            SpeechEngine.current = .standard
+            return VoiceModel(
+                folder: folder, dictionary: dictionary, ears: hear,
+                engines: { [.standard, .apple("en-US", isQuick: false), .apple("en-GB", isQuick: false), .accent("en-US")] })
+        }
+
+        private static let hear: VoiceModel.Ears = { _, engine, line in
+            try await Task.sleep(for: .milliseconds(15))
+            var swaps = [("Sideload", "Start load"), ("formal", "former")]
+            if engine != .apple("en-GB", isQuick: false) {
+                swaps += [("three", "tree"), ("papers", "peppers"), ("bridge", "breach"), ("phone", "form"), ("price", "prize")]
+            }
+            if engine == .accent("en-US") { swaps += [("home", "whom"), ("meal", "mill")] }
+            return swaps.reduce(line.text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+        }
+    }
+#endif

@@ -7,12 +7,12 @@ enum AppleRewriter {
     static var isAvailable: Bool { AppleCleaner.isAvailable }
 
     /// The model's answer, not yet checked.
-    static func answer(to text: String, style: Rewrite.Style) async throws -> String {
+    static func answer(to text: String, note: String?, style: Rewrite.Style) async throws -> String {
         let session = ReadySession.take(Rewrite.instructions(for: style))
         let options = GenerationOptions.steady(maxTokens: TextStats.words(text).count * 3 + 40)
         var latest = ""
         // Streamed so that it stops at once when it is cancelled or runs out of time.
-        for try await snapshot in session.streamResponse(to: Rewrite.user(text), options: options) {
+        for try await snapshot in session.streamResponse(to: Rewrite.user(text, note: note), options: options) {
             latest = snapshot.content
         }
         return latest
@@ -33,7 +33,7 @@ enum Rewriter {
         #if DEBUG
             if Scripted.isOn { return true }
         #endif
-        return Brain.geminiClient != nil || AppleRewriter.isAvailable
+        return Brain.geminiClient() != nil || AppleRewriter.isAvailable
     }
 
     /// Called when the speaker starts to talk, so that the AI is awake by the time they stop.
@@ -41,7 +41,7 @@ enum Rewriter {
         #if DEBUG
             if Scripted.isOn { return }
         #endif
-        if let gemini = Brain.geminiClient {
+        if let gemini = Brain.geminiClient() {
             gemini.connect()
         } else {
             ReadySession.prepare(tone.style.map(Rewrite.instructions) ?? AppleCleaner.instructions)
@@ -49,10 +49,15 @@ enum Rewriter {
     }
 
     /// `isTone` is true when the speaker picked a tone for a dictation: text that already reads
-    /// that way then comes back unchanged instead of counting as a failure.
-    static func rewrite(_ text: String, style: Rewrite.Style, isTone: Bool) async -> Outcome {
+    /// that way then comes back unchanged instead of counting as a failure. `doubts` are words that
+    /// may have been misheard, which the AI settles along the way.
+    static func rewrite(
+        _ text: String, style: Rewrite.Style, isTone: Bool, doubts: [VoiceMemory.Doubt] = []
+    ) async -> Outcome {
+        let hint = VoiceMemory.note(for: doubts)
         func fit(_ answer: String) -> String? {
-            isTone
+            let text = VoiceMemory.settled(text, doubts: doubts, by: answer)
+            return isTone
                 ? Rewrite.acceptTone(original: text, rewritten: answer, style: style)
                 : Rewrite.accept(original: text, rewritten: answer, style: style)
         }
@@ -62,7 +67,7 @@ enum Rewriter {
             }
         #endif
         var note: String?
-        if let gemini = Brain.geminiClient {
+        if let gemini = Brain.geminiClient(note: hint) {
             do {
                 let answer = try await limited { try await gemini.rewrite(text, style: style) }
                 if let result = fit(answer) { return .done(result, note: nil) }
@@ -72,7 +77,7 @@ enum Rewriter {
             }
         }
         if !Task.isCancelled, AppleRewriter.isAvailable,
-            let answer = try? await limited({ try await AppleRewriter.answer(to: text, style: style) }),
+            let answer = try? await limited({ try await AppleRewriter.answer(to: text, note: hint, style: style) }),
             let result = fit(answer)
         {
             return .done(result, note: note.map { $0 + " Used Apple's AI instead." })

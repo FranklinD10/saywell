@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.2.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "3"
     # iPhone and iPad.
     TARGETED_DEVICE_FAMILY: "1,2"
     # Never change this: an iPad treats a new ID as a different app.
@@ -24,6 +24,7 @@ targets:
     sources: [App, Shared, Link]
     dependencies:
       - package: DictationCore
+      - package: TypingModel
       - target: SaywellKeyboard
     settings:
       base:

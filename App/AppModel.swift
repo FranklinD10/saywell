@@ -11,6 +11,7 @@ final class AppModel {
     let selector: CleanerSelector
     let session: DictationSession
     let dictionary: DictionaryModel
+    let voice: VoiceModel
     let bridge: KeyboardBridge
     let onboarding: OnboardingModel
     /// How loud the speaker is right now, 0 to 1. Zero when not recording.
@@ -63,9 +64,16 @@ final class AppModel {
         let dictionary = DictionaryModel(url: root.deletingLastPathComponent().appendingPathComponent(
             root.lastPathComponent == "FakeDictations" ? "fake-dictionary.json" : "dictionary.json"))
         self.dictionary = dictionary
+        let voice: VoiceModel
+        #if DEBUG
+            voice = usingFakes ? ScriptedEars.voice(dictionary) : VoiceModel(folder: Self.voiceFolder, dictionary: dictionary)
+        #else
+            voice = VoiceModel(folder: Self.voiceFolder, dictionary: dictionary)
+        #endif
+        self.voice = voice
         session = DictationSession(
             transcriber: transcriber, store: store, cleaner: cleaner, fallbackCleaner: fallback,
-            correct: { dictionary.correct($0) })
+            correct: { voice.correct(dictionary.correct($0)) })
 
         bridge = KeyboardBridge(
             session: session, transcriber: apple, link: DictateLink.link, settings: settings, store: store)
@@ -93,6 +101,7 @@ final class AppModel {
         session.onTranscribed = { [weak self] raw in self?.copy(raw) }
 
         bridge.onStoreChanged = { [weak self] in self?.reload() }
+        bridge.onServing = { voice.setServingKeyboard($0) }
 
         apple?.onLevel = { [weak self] level in
             Task { @MainActor in self?.showLevel(level) }
@@ -125,6 +134,12 @@ final class AppModel {
             self?.reload()
         }
     }
+
+    private static var voiceFolder: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("VoiceTraining", isDirectory: true)
+    }
+    /// True in scripted runs, which have no microphone.
+    var usesFakes: Bool { usingFakes }
 
     /// The cleaners to compare on the test set.
     func evalCleaners() -> [any Cleaner] {
@@ -174,6 +189,7 @@ final class AppModel {
 
     private func appDidBecomeActive() {
         bridge.applyResults()
+        voice.refresh()
         if Brain.recordsFromApp, !bridge.isListening { Task { await bridge.startListening() } }
     }
 

@@ -87,10 +87,12 @@ struct ChecksView: View {
                 id: "Speech to text", isFine: SpeechTranscriber.isAvailable,
                 detail: !SpeechTranscriber.isAvailable
                     ? "Not on this device" : (hasEnglish == false ? "Ready, English downloads on first use" : "Ready")),
+            Check(id: "Speech engine", isFine: true, detail: SpeechEngine.current.title),
+            Check(id: "Words learned", isFine: true, detail: DictateLink.place.readVoice().learned.count.formatted()),
             Check(id: "Apple's AI", isFine: apple.isFine, detail: apple.detail),
             Check(
-                id: "Gemini", isFine: !usesGemini || Brain.geminiClient != nil,
-                detail: usesGemini ? (Brain.geminiClient == nil ? "No key saved" : "On") : "Off"),
+                id: "Gemini", isFine: !usesGemini || Brain.geminiClient() != nil,
+                detail: usesGemini ? (Brain.geminiClient() == nil ? "No key saved" : "On") : "Off"),
             Check(
                 id: "Shared folder", isFine: link != nil,
                 detail: link == nil ? "Missing: settings can't reach the keyboard" : "Works"),
