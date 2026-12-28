@@ -227,6 +227,38 @@ public struct KeyboardLink: Sendable {
 
     public func readTones() -> [OwnTone] { read([OwnTone].self, from: tonesURL) ?? [] }
 
+    // MARK: Macros, copied texts and the message being written
+
+    private var macrosURL: URL { directory.appendingPathComponent("macros.json") }
+    private var clipsURL: URL { directory.appendingPathComponent("clips.json") }
+    private var boxURL: URL { directory.appendingPathComponent("box.json") }
+
+    public func writeMacros(_ macros: MacroList) throws { try write(macros, to: macrosURL) }
+
+    public func readMacros() -> MacroList { read(MacroList.self, from: macrosURL) ?? MacroList() }
+
+    public func writeClips(_ clips: Clips) throws { try write(clips, to: clipsURL) }
+
+    public func readClips() -> Clips { read(Clips.self, from: clipsURL) ?? Clips() }
+
+    /// A message that was started in the keyboard and not sent yet.
+    public struct Unsent: Codable, Equatable, Sendable {
+        public var box: BoxText
+        /// The one sent or cleared before it, which can be brought back.
+        public var gone: BoxText?
+        public var at: Date
+
+        public init(box: BoxText, gone: BoxText?, at: Date) {
+            self.box = box
+            self.gone = gone
+            self.at = at
+        }
+    }
+
+    public func writeUnsent(_ unsent: Unsent) throws { try write(unsent, to: boxURL) }
+
+    public func readUnsent() -> Unsent? { read(Unsent.self, from: boxURL) }
+
     // MARK: What was learned about the speaker
 
     /// The app and the keyboard each write a file of their own, so neither overwrites the other's.

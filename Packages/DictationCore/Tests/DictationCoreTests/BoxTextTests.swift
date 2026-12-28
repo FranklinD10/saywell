@@ -1,0 +1,233 @@
+import Foundation
+import Testing
+
+@testable import DictationCore
+
+@Suite struct BoxTextTests {
+    private func command() -> BoxText {
+        var box = BoxText()
+        box.put(Macro(name: "Mute", text: "/mute {player ID} {minutes: 30 | 60} {reason: spam | insults}"))
+        return box
+    }
+
+    @Test func writesAndDeletesAtTheCursor() {
+        var box = BoxText("Hello wrld")
+        box.move(by: -3)
+        box.insert("o")
+        #expect(box.text == "Hello world")
+        #expect(box.before == "Hello wo")
+        box.deleteBackward()
+        #expect(box.text == "Hello wrld")
+        box.move(by: 99)
+        #expect(box.after.isEmpty)
+        box.move(by: -99)
+        box.deleteBackward()
+        #expect(box.text == "Hello wrld")
+    }
+
+    @Test func selectsAndReplaces() {
+        var box = BoxText("Player 12 left")
+        box.selectWord(at: 8)
+        #expect(box.selected == "12")
+        #expect(box.selection == 7..<9)
+        box.insert("345")
+        #expect(box.text == "Player 345 left")
+        box.select(6, 0)
+        #expect(box.selected == "Player")
+        box.move(by: 1)
+        #expect(box.before == "Player")
+        box.selectAll()
+        box.deleteBackward()
+        #expect(box.isEmpty)
+    }
+
+    @Test func aDoubleTapOnASpaceSelectsOnlyThat() {
+        var box = BoxText("a, b")
+        box.selectWord(at: 1)
+        #expect(box.selected == ",")
+        box.selectWord(at: 4)
+        #expect(box.selected == "b")
+    }
+
+    @Test func neverSplitsACharacter() {
+        var box = BoxText("a👍🏾b")
+        #expect(box.text.utf16.count == 6)
+        box.select(2, 2)
+        #expect(box.before == "a👍🏾")
+        box.move(by: -1)
+        #expect(box.before == "a")
+        box.move(by: 1)
+        box.deleteBackward()
+        #expect(box.text == "ab")
+    }
+
+    @Test func fillsInACommandFromBlankToBlank() {
+        var box = command()
+        #expect(box.text == "/mute {player ID} {minutes} {reason}")
+        #expect(box.isCommand)
+        #expect(box.selectedBlank?.name == "player ID")
+        #expect(box.selectedBlank?.wantsNumber == true)
+        box.insert("1")
+        box.insert("7")
+        #expect(box.blanks.map(\.name) == ["minutes", "reason"])
+        #expect(box.goToNextBlank())
+        #expect(box.selectedBlank?.answers == ["30", "60"])
+        box.answer("60")
+        #expect(box.selectedBlank?.name == "reason")
+        #expect(box.selectedBlank?.wantsNumber == false)
+        box.answer("spam")
+        #expect(box.blanks.isEmpty)
+        #expect(box.text == "/mute 17 60 spam")
+        #expect(box.after.isEmpty)
+        #expect(box.takeAnswers().map(\.text) == ["17", "60", "spam"])
+        #expect(box.takeAnswers().isEmpty)
+        #expect(!box.goToNextBlank())
+    }
+
+    @Test func skipsABlankAndComesBack() {
+        var box = command()
+        box.goToNextBlank()
+        box.answer("30")
+        box.goToNextBlank()
+        #expect(box.selectedBlank?.name == "player ID")
+        #expect(box.takeAnswers().map(\.name) == ["minutes"])
+    }
+
+    @Test func theCursorTreatsABlankAsOneThing() {
+        var box = command()
+        box.select(9, 9)
+        #expect(box.selectedBlank?.name == "player ID")
+        box.move(by: -1)
+        #expect(box.before == "/mute ")
+        box.move(by: 1)
+        #expect(box.selectedBlank?.name == "player ID")
+        box.move(by: 1)
+        #expect(box.selected.isEmpty)
+        #expect(box.before == "/mute {player ID}")
+        box.deleteBackward()
+        #expect(box.text == "/mute  {minutes} {reason}")
+        box.select(8, 12)
+        #expect(box.selected == "{minutes}")
+    }
+
+    @Test func theSameBlankIsAskedOnce() {
+        var box = BoxText()
+        box.put(Macro(text: "Player {player ID}, this is about {player ID}: {what}"))
+        box.insert("88")
+        box.goToNextBlank()
+        #expect(box.text == "Player 88, this is about 88: {what}")
+        #expect(box.selectedBlank?.name == "what")
+        #expect(box.before == "Player 88, this is about 88: ")
+    }
+
+    @Test func aBlankStaysOpenWhenItsAnswerIsDeletedAgain() {
+        var box = BoxText()
+        box.put(Macro(text: "Hi {name}!"))
+        box.insert("A")
+        box.deleteBackward()
+        #expect(!box.goToNextBlank())
+        #expect(box.takeAnswers().isEmpty)
+        #expect(box.text == "Hi !")
+    }
+
+    @Test func bracesThatNobodyKnowsAreText() {
+        var box = BoxText("look {here} please")
+        #expect(box.blanks.isEmpty)
+        box.select(7, 7)
+        #expect(box.selected.isEmpty)
+        box.put(Macro(text: "{here"))
+        #expect(box.blanks.isEmpty)
+        #expect(box.text == "look {h {hereere} please")
+    }
+
+    @Test func aMacroGoesInAtTheCursorButACommandStandsAlone() {
+        var box = BoxText("Hello.")
+        box.put(Macro(text: "Thank you."))
+        #expect(box.text == "Hello. Thank you.")
+        box.put(Macro(text: "/help"))
+        #expect(box.text == "/help")
+        #expect(box.isCommand)
+        #expect(!BoxText("and/or").isCommand)
+    }
+
+    @Test func survivesBeingSaved() throws {
+        var box = command()
+        box.insert("5")
+        var again = try JSONDecoder().decode(BoxText.self, from: JSONEncoder().encode(box))
+        #expect(again == box)
+        again.goToNextBlank()
+        #expect(again.takeAnswers().map(\.text) == ["5"])
+        #expect(again.selectedBlank?.answers == ["30", "60"])
+    }
+}
+
+@Suite struct MacroTests {
+    @Test func readsBlanksWithAndWithoutAnswers() {
+        let macro = Macro(text: "Hi { your name }, {reason:one|two | } and {reason: three} {yes | no} {} {a\nb} {x")
+        let parts = macro.parts
+        #expect(parts.text == "Hi {your name}, {reason} and {reason} {choose} {} {a\nb} {x")
+        #expect(parts.answers == ["your name": [], "reason": ["one", "two", "three"], "choose": ["yes", "no"]])
+    }
+
+    @Test func getsANameWhenNobodyGaveItOne() {
+        #expect(Macro(text: "  \n ").ready == nil)
+        #expect(Macro(text: " Thank you for your patience, we will get back to you ").ready?.name == "Thank you for your patience, we")
+        #expect(Macro(name: " My\nmacro ", text: "x", group: " A ").ready?.name == "My macro")
+        #expect(Macro.ideas.allSatisfy { $0.ready == $0 })
+    }
+
+    @Test func takesWhatCameWithTheAppOnlyOnce() {
+        let supplied = [Macro(name: "a", text: "1", group: "One"), Macro(name: "b", text: "2")]
+        var list = MacroList([Macro(name: "mine", text: "0", group: "One")])
+        #expect(list.take(supplied))
+        #expect(list.macros.map(\.name) == ["mine", "a", "b"])
+        #expect(list.groups == ["One", ""])
+        list.macros.removeAll { $0.name == "a" }
+        list.macros[1].text = "changed"
+        #expect(!list.take(supplied))
+        #expect(list.macros.map(\.text) == ["0", "changed"])
+        #expect(list.take(supplied + [Macro(name: "c", text: "3")]))
+        #expect(list.macros.map(\.name) == ["mine", "b", "c"])
+    }
+}
+
+@Suite struct ClipsTests {
+    @Test func theNewestComesFirstAndNothingTwice() {
+        var clips = Clips()
+        #expect(!clips.add(" \n", at: .now))
+        #expect(!clips.add(String(repeating: "a", count: Clips.longest + 1), at: .now))
+        for text in ["one", "two", "one"] { clips.add(text, at: .now) }
+        #expect(clips.shown.map(\.text) == ["one", "two"])
+    }
+
+    @Test func pinnedOnesStay() {
+        var clips = Clips()
+        clips.add("keep", at: .now)
+        clips.pin(clips.shown[0].id)
+        for number in 0..<(Clips.most + 5) { clips.add("\(number)", at: .now) }
+        #expect(clips.shown.count == Clips.most + 1)
+        #expect(clips.shown[0].text == "keep")
+        clips.remove(clips.shown[1].id)
+        #expect(clips.shown.count == Clips.most)
+        clips.clear()
+        #expect(clips.shown.map(\.text) == ["keep"])
+    }
+
+    @Test func theSharedFolderKeepsThemAll() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let link = KeyboardLink(directory: folder)
+        #expect(link.readMacros() == MacroList())
+        #expect(link.readUnsent() == nil)
+        var (macros, clips) = (MacroList(), Clips())
+        _ = macros.take(Macro.ideas)
+        clips.add("copied", at: Date(timeIntervalSince1970: 5))
+        let unsent = KeyboardLink.Unsent(box: BoxText("half a mess"), gone: BoxText("the last one"), at: Date(timeIntervalSince1970: 9))
+        try link.writeMacros(macros)
+        try link.writeClips(clips)
+        try link.writeUnsent(unsent)
+        #expect(link.readMacros() == macros)
+        #expect(link.readClips() == clips)
+        #expect(link.readUnsent() == unsent)
+    }
+}
