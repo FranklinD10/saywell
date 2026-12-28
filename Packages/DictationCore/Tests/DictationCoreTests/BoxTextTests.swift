@@ -41,11 +41,13 @@ import Testing
         #expect(box.isEmpty)
     }
 
-    @Test func aDoubleTapOnASpaceSelectsOnlyThat() {
-        var box = BoxText("a, b")
+    @Test func aDoubleTapBesideAWordSelectsTheWord() {
+        var box = BoxText("a , b")
         box.selectWord(at: 1)
+        #expect(box.selected == "a")
+        box.selectWord(at: 2)
         #expect(box.selected == ",")
-        box.selectWord(at: 4)
+        box.selectWord(at: 5)
         #expect(box.selected == "b")
     }
 

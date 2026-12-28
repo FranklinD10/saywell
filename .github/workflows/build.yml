@@ -65,7 +65,9 @@ jobs:
           - part: sizes
             tests: testKeyboardSizes testHidingTheKeyboard --dark testKeyboardSizes
           - part: first
-            tests: testSpokenCommands testSeeingItFirst --dark testSeeingItFirst
+            tests: testSpokenCommands testWritingHereFirst --dark testWritingHereFirst
+          - part: macros
+            tests: testMacros testCopyAndPaste --dark testMacros testCopyAndPaste
           - part: ahead
             tests: testWorkingAhead testSpeed
           - part: pages

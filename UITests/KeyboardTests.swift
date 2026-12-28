@@ -199,6 +199,17 @@ final class KeyboardTests: XCTestCase {
         app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(app.switches["Record from the app"].waitForExistence(timeout: 10))
         picture("page-5-settings")
+        open("Macros", in: app, showing: app.buttons["New macro"])
+        app.buttons["New macro"].tap()
+        let macro = app.descendants(matching: .any)["macroText"].firstMatch
+        XCTAssertTrue(macro.waitForExistence(timeout: 10), "The new macro didn't open")
+        macro.tap()
+        macro.typeText("Hi, this is {name}. {answer: yes | no}")
+        expect("the blanks named") { app.staticTexts["Blanks: answer (yes, no) · name"].exists }
+        picture("page-5b-macro")
+        app.buttons["Save"].tap()
+        expect("the macro in the list") { app.staticTexts["Hi, this is {name}. {answer}"].exists }
+        picture("page-5c-macros")
         open("Tones", in: app, showing: app.buttons["New tone"])
         picture("page-6-tones")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Radio'")).firstMatch.tap()
@@ -214,68 +225,191 @@ final class KeyboardTests: XCTestCase {
         picture("page-8-tries")
     }
 
-    /// In a game the text is shown first. Nothing reaches the chat before a tap says so, whatever
-    /// is done with it, and at every size of the keyboard.
-    func testSeeingItFirst() {
+    /// In a game a message is written in the keyboard's own box. Nothing reaches the chat before a
+    /// tap says so, whatever is done with it, and at every size of the keyboard.
+    func testWritingHereFirst() {
         let app = launch(["-game", "-ownTones"])
         let (chat, sent) = (app.staticTexts["gameChat"], app.staticTexts["gameSent"])
         XCTAssertTrue(chat.waitForExistence(timeout: 20))
         showSaywell(app)
         let (mic, bigger, smaller) = (app.buttons["dictateMic"], app.buttons["Bigger keyboard"], app.buttons["Smaller keyboard"])
         while bigger.waitForExistence(timeout: 2) { bigger.tap() }
+        picture("box-1-empty")
         app.buttons["tone-clean"].tap()
         mic.tap()
         expect("the tidied words, shown") { self.shown(app).contains("meeting tonight") }
-        picture("first-1-clean")
         app.buttons["tone-formal"].tap()
         expect("the formal words, shown") { self.shown(app) == self.formal }
-        app.buttons["draftExact"].tap()
+        picture("box-2-formal")
+        app.buttons["Use my exact words"].tap()
         expect("the exact words, shown") { self.shown(app) == self.said }
         app.buttons["Radio"].tap()
         expect("a tone of the user's own") { self.shown(app) == "Can't make the meeting tonight. Over." }
-        picture("first-2-own-tone")
         app.buttons["tone-formal"].tap()
         expect("the formal words again") { self.shown(app) == self.formal }
         mic.tap()
         expect("more said after it") { self.shown(app) == "\(self.formal) \(self.formal)" }
         XCTAssertEqual(chat.label, "[]", "It was typed too early")
-        app.buttons["draftThrowAway"].tap()
-        expect("the keys back") { app.buttons["Smaller keyboard"].isHittable && !app.buttons["draftPut"].isHittable }
-        XCTAssertEqual(chat.label, "[]", "It was typed after all")
+        app.buttons["boxClear"].tap()
+        expect("an empty box") { self.shown(app).isEmpty }
+        app.buttons["Bring back the last message"].tap()
+        expect("the message back") { self.shown(app) == "\(self.formal) \(self.formal)" }
+        app.buttons["boxClear"].tap()
+        expect("an empty box again") { self.shown(app).isEmpty }
+
+        // Correcting: with the arrows, by tapping a word twice, and with the finger.
+        for letter in ["h", "e", "l", "o"] { press(letter, in: app) }
+        expect("a word with a capital") { self.shown(app) == "Helo" }
+        app.buttons["boxBack"].tap()
+        press("l", in: app)
+        expect("a letter in the middle") { self.shown(app) == "Hello" }
+        let text = app.descendants(matching: .any)["boxText"].firstMatch
+        let start = text.coordinate(withNormalizedOffset: .zero)
+        start.withOffset(CGVector(dx: 30, dy: 21)).doubleTap()
+        RunLoop.current.run(until: Date.now + 0.5)
+        picture("box-3-selected")
+        press("n", in: app)
+        press("o", in: app)
+        expect("another word in its place") { self.shown(app) == "No" }
+        start.withOffset(CGVector(dx: 14, dy: 21)).tap()
+        press("o", in: app)
+        expect("a letter where the finger was") { self.shown(app) == "ONo" }
+        RunLoop.current.run(until: Date.now + 0.6)
+        XCTAssertEqual(chat.label, "[]", "The keys typed into the game")
+        app.buttons["boxMain"].tap()
+        expect("the message sent") { chat.label == "[]" && sent.label.contains("[ONo]") }
+        expect("an empty box after sending") { self.shown(app).isEmpty }
 
         smaller.tap()
         mic.tap()
         expect("a formal message at once") { self.shown(app) == self.formal }
-        picture("first-3-low")
-        app.buttons["draftPut"].tap()
+        picture("box-4-low")
+        app.buttons["boxPut"].tap()
         expect("the message in the chat") { chat.label == "[\(self.formal)]" }
-        XCTAssertFalse(sent.label.contains("["), "It was sent too early: \(sent.label)")
-        app.buttons["tone-shorter"].tap()
-        expect("another tone in the chat") { chat.label == "[\(self.shorter)]" }
+        XCTAssertFalse(sent.label.contains(self.formal), "It was sent too early: \(sent.label)")
         press("send", in: app)
-        expect("the message sent") { chat.label == "[]" && sent.label.contains("[\(self.shorter)]") }
+        expect("the message sent from the chat") { chat.label == "[]" && sent.label.contains("[\(self.formal)]") }
 
         smaller.tap()
+        app.buttons["tone-shorter"].tap()
         mic.tap()
-        expect("room for the text above the game") { self.shown(app) == self.shorter }
-        picture("first-4-bar")
-        app.buttons["draftSend"].tap()
-        expect("the message sent at once") { chat.label == "[]" && sent.label.contains("[\(self.shorter)][\(self.shorter)]") }
-        XCTAssertFalse(app.buttons["draftSend"].isHittable, "The text is still shown")
+        expect("the box above the bar") { self.shown(app) == self.shorter }
+        picture("box-5-bar")
+        app.buttons["boxMain"].tap()
+        expect("the message sent at once") { chat.label == "[]" && sent.label.contains("[\(self.shorter)]") }
 
-        // Closing the keyboard keeps a text that waits.
+        // Closing the keyboard keeps a message that isn't sent.
         bigger.tap()
         mic.tap()
-        expect("a text that waits") { self.shown(app) == self.shorter }
+        expect("a message that waits") { self.shown(app) == self.shorter }
         XCUIDevice.shared.orientation = .portrait
         RunLoop.current.run(until: Date.now + 2)
-        picture("first-5-upright")
+        picture("box-6-upright")
         XCUIDevice.shared.press(.home)
         // Asked before it has left, the simulator stays on the home screen.
         _ = app.wait(for: .runningBackground, timeout: 10)
         app.activate()
         if !app.wait(for: .runningForeground, timeout: 10) { app.activate() }
-        expect("the text again") { self.shown(app) == self.shorter }
+        expect("the message again") { self.shown(app) == self.shorter }
+    }
+
+    /// A command with blanks: numbers for the ID, answers to choose from, and nothing is sent
+    /// before all of it is filled in.
+    func testMacros() {
+        let app = launch(["-game", "-macros"])
+        let (chat, sent) = (app.staticTexts["gameChat"], app.staticTexts["gameSent"])
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        showSaywell(app)
+        while app.buttons["Bigger keyboard"].waitForExistence(timeout: 2) { app.buttons["Bigger keyboard"].tap() }
+        app.buttons["Smaller keyboard"].tap()
+        let macros = app.buttons["toolMacros"]
+        macros.tap()
+        XCTAssertTrue(app.staticTexts["Mute"].waitForExistence(timeout: 5), "No macros")
+        picture("macro-1-list")
+        app.buttons["Messages"].tap()
+        expect("only the messages") { !app.staticTexts["Mute"].exists && app.staticTexts["Greeting"].exists }
+        app.buttons["Commands"].tap()
+        app.staticTexts["Mute"].tap()
+        expect("the command with its blanks") { self.shown(app) == "/mute {player ID} {minutes} {reason}" }
+        picture("macro-2-blanks")
+        press("1", in: app)
+        press("7", in: app)
+        expect("the ID in its place") { self.shown(app) == "/mute 17 {minutes} {reason}" }
+        XCTAssertEqual(app.buttons["boxMain"].label, "Next")
+        app.buttons["boxMain"].tap()
+        XCTAssertTrue(app.buttons["120"].waitForExistence(timeout: 5), "No answers to choose from")
+        picture("macro-3-answers")
+        app.buttons["120"].tap()
+        app.buttons["spam"].tap()
+        expect("all of it filled in") { self.shown(app) == "/mute 17 120 spam" }
+        XCTAssertEqual(chat.label, "[]", "It was typed too early")
+        XCTAssertEqual(app.buttons["boxMain"].label, "Send")
+        app.buttons["boxMain"].tap()
+        expect("the command sent") { sent.label.contains("[/mute 17 120 spam]") }
+
+        // The same player again.
+        macros.tap()
+        app.staticTexts["Check"].tap()
+        XCTAssertTrue(app.buttons["17"].waitForExistence(timeout: 5), "The last ID isn't offered")
+        app.buttons["17"].tap()
+        expect("the last ID in its place") { self.shown(app) == "/check 17" }
+        press("send", in: app)
+        expect("the second command sent") { sent.label.contains("[/check 17]") }
+
+        // A message can become a macro.
+        for letter in ["o", "k"] { press(letter, in: app) }
+        macros.tap()
+        app.buttons["panelAction"].tap()
+        expect("the letters back") { app.keys["q"].exists || app.keys["Q"].exists }
+        macros.tap()
+        app.buttons["All"].tap()
+        XCTAssertTrue(app.staticTexts["Ok"].waitForExistence(timeout: 5), "It wasn't saved")
+    }
+
+    /// Copying without selecting, pasting, and the list of what was copied.
+    func testCopyAndPaste() {
+        let app = launch([])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        showSaywell(app)
+        let words = { box.value as? String ?? "" }
+        while app.buttons["Bigger keyboard"].waitForExistence(timeout: 2) { app.buttons["Bigger keyboard"].tap() }
+        app.buttons["toolClips"].tap()
+        XCTAssertTrue(app.buttons["panelClose"].waitForExistence(timeout: 5), "The list didn't open")
+        app.buttons["panelClose"].tap()
+        for letter in ["o", "n", "e"] { press(letter, in: app) }
+        app.buttons["toolCopy"].tap()
+        app.buttons["send"].tap()
+        expect("an empty box") { !words().contains("ne") }
+        app.buttons["toolPaste"].tap()
+        expect("the copied text") { words().contains("One") }
+        press("space", in: app)
+        for letter in ["t", "w", "o"] { press(letter, in: app) }
+        app.buttons["toolCopy"].tap()
+        app.buttons["send"].tap()
+        expect("an empty box again") { !words().contains("ne") }
+
+        app.buttons["toolClips"].tap()
+        let first = app.staticTexts.matching(identifier: "cardText").matching(NSPredicate(format: "label == 'One'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5), "The first copy is gone")
+        picture("clips-1-list")
+        app.buttons.matching(identifier: "cardPin").element(boundBy: 1).tap()
+        app.buttons["panelAction"].tap()
+        app.buttons["panelAction"].tap()
+        expect("only the pinned one") { app.staticTexts.matching(identifier: "cardText").count == 1 && first.exists }
+        first.tap()
+        expect("the older text") { words().contains("One") && !words().contains("two") }
+        // A box can be opened in any app, and closed again.
+        app.buttons["toolBox"].tap()
+        press("a", in: app)
+        expect("a letter in the keyboard's box") { self.shown(app).lowercased() == "a" }
+        picture("clips-2-box")
+        app.buttons["boxMain"].tap()
+        expect("the letter in the app") { words().lowercased().hasSuffix("a") }
+        app.buttons["toolBox"].tap()
+        press("b", in: app)
+        expect("a letter in the app") { words().lowercased().hasSuffix("b") }
     }
 
     /// "Make it formal" and the like are done, not typed.
@@ -389,7 +523,7 @@ final class KeyboardTests: XCTestCase {
     }
 
     private func shown(_ app: XCUIApplication) -> String {
-        let text = app.descendants(matching: .any)["draftText"].firstMatch
+        let text = app.descendants(matching: .any)["boxText"].firstMatch
         return text.exists ? text.value as? String ?? "" : ""
     }
 
