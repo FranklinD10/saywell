@@ -57,8 +57,10 @@ final class KeyboardViewController: UIInputViewController {
     private var earlierMessages: String?
     /// What the tidying step is doing right now, for the label.
     private var step = Tone.clean
-    /// Whether there is an AI to change the tone with. Looked up when the keyboard appears.
-    private var canRewrite = false
+    /// What iOS said when it was last asked. The keyboard asks each time it opens.
+    private var ready = Readiness()
+    /// Whether there is an AI to change the tone with. Until iOS has answered, what it said before.
+    private var canRewrite = UserDefaults.standard.bool(forKey: "canRewrite")
     /// True on an iPad: the bar has room for the tones next to the suggestions, and the keys are
     /// where Apple's iPad keyboard has them.
     private var isWide = false
@@ -154,7 +156,7 @@ final class KeyboardViewController: UIInputViewController {
             Task { @MainActor in self?.refresh() }
         }
         MemoryLog.note("appeared")
-        canRewrite = Rewriter.isAvailable
+        Task { [weak self] in await self?.lookAround() }
         placeGlobe()
         keyPad.returnTitle = ReturnKeyLabel.title(for: textDocumentProxy.returnKeyType)
         barReturn.setTitle(keyPad.returnTitle, for: .normal)
@@ -175,6 +177,16 @@ final class KeyboardViewController: UIInputViewController {
             send(.stop)
         }
         refresh()
+        updateTyping()
+    }
+
+    /// Asks iOS what the keyboard may use, and shows the tones if that changed.
+    private func lookAround() async {
+        ready = await Readiness.look()
+        guard ready.canRewrite != canRewrite else { return }
+        canRewrite = ready.canRewrite
+        UserDefaults.standard.set(canRewrite, forKey: "canRewrite")
+        render()
         updateTyping()
     }
 
@@ -276,7 +288,8 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: Actions
 
-    private func micTapped() {
+    /// `hasAsked` is true once iOS was asked, for this tap, whether the keyboard may record.
+    private func micTapped(hasAsked: Bool = false) {
         guard canReachApp else {
             mode = .notice("Turn on Allow Full Access for Saywell in Settings, General, Keyboard, Keyboards.")
             return
@@ -312,14 +325,28 @@ final class KeyboardViewController: UIInputViewController {
             }
             // While the app holds the microphone, it records. Someone turned that on for a game
             // whose sound stops when the keyboard records, and two recorders can block each other.
-            if !appIsListening, !inKeyboardBroken, InKeyboardDictation.isAllowed {
-                startRecordingHere()
-                return
+            if !appIsListening, !inKeyboardBroken {
+                if ready.canRecord {
+                    startRecordingHere()
+                    return
+                }
+                // iOS hasn't answered yet, or it did before the user allowed the microphone.
+                if !hasAsked {
+                    mode = .notice("Getting the microphone ready…")
+                    let asked = modeSince
+                    Task { [weak self] in
+                        await self?.lookAround()
+                        guard let self, self.modeSince == asked else { return }
+                        self.mode = .idle
+                        self.micTapped(hasAsked: true)
+                    }
+                    return
+                }
             }
             // The other way needs the shared folder.
             guard let link else {
                 mode = .notice(
-                    InKeyboardDictation.isAllowed
+                    ready.canRecord
                         ? "The microphone didn't start. Close the keyboard, open it and try again."
                         : "Open the Saywell app once and allow the microphone, then try again.")
                 return
@@ -589,8 +616,9 @@ final class KeyboardViewController: UIInputViewController {
     /// rejected or late, the rules still take out stutters and the like.
     private func tidied(_ raw: String, doubts: [VoiceMemory.Doubt] = []) async -> (result: CleanupResult, by: String?) {
         let note = VoiceMemory.note(for: doubts)
-        let apple: (any Cleaner)? = AppleCleaner.isAvailable ? AppleCleaner(note: note) : nil
-        let gemini: (any Cleaner)? = Brain.geminiClient(note: note)
+        let apple: (any Cleaner)? = ready.hasApple ? AppleCleaner(note: note) : nil
+        var gemini: (any Cleaner)?
+        if ready.hasGemini { gemini = await Task.detached { Brain.geminiClient(note: note) }.value }
         let model = gemini ?? apple
         let result = await CleanupPipeline(
             cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8),
@@ -1339,9 +1367,16 @@ final class KeyboardViewController: UIInputViewController {
     /// Made for trying it inside a game, where nothing else can be looked at.
     @objc private func showHealth(_ press: UILongPressGestureRecognizer) {
         guard press.state == .began, !isBusy else { return }
+        Task { [weak self] in
+            await self?.lookAround()
+            if let self, !self.isBusy { self.mode = .notice(self.health) }
+        }
+    }
+
+    private var health: String {
         var parts = [
-            "Mic \(InKeyboardDictation.isAllowed ? "ok" : "off")",
-            "AI \(Brain.geminiClient() != nil ? "Gemini" : (AppleRewriter.isAvailable ? "Apple" : "off"))",
+            "Mic \(ready.canRecord ? "ok" : "off")",
+            "AI \(ready.hasGemini ? "Gemini" : (ready.hasApple ? "Apple" : "off"))",
             "Speech \(SpeechEngine.current.title)",
             "Learned \(DictateLink.place.readVoice().learned.count)",
             "Folder \(link == nil ? "missing" : "ok")",
@@ -1350,7 +1385,7 @@ final class KeyboardViewController: UIInputViewController {
         ]
         if appIsListening { parts.append("App records") }
         if inKeyboardBroken { parts.append("Recording here failed") }
-        mode = .notice(parts.joined(separator: " · "))
+        return parts.joined(separator: " · ")
     }
 
     private func renderStatus(listening: Bool) {

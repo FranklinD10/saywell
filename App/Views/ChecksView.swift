@@ -65,7 +65,7 @@ struct ChecksView: View {
         }
         .task {
             while !Task.isCancelled {
-                refresh()
+                await refresh()
                 try? await Task.sleep(for: .seconds(2))
             }
         }
@@ -75,17 +75,22 @@ struct ChecksView: View {
         (checks.map { "\($0.isFine ? "OK " : "NO ")\($0.id): \($0.detail)" } + memory).joined(separator: "\n")
     }
 
-    private func refresh() {
-        let microphone = AVAudioApplication.shared.recordPermission == .granted
+    private func refresh() async {
+        // Other processes answer these, which can take seconds on a busy iPad.
+        let (microphone, hasSpeech, apple, hasKey) = await Task.detached {
+            (
+                AVAudioApplication.shared.recordPermission == .granted, SpeechTranscriber.isAvailable, Self.appleIntelligence,
+                Brain.geminiClient() != nil
+            )
+        }.value
         let link = DictateLink.link
-        let apple = Self.appleIntelligence
         let usesGemini = Brain.choice == .gemini
         checks = [
             Check(id: "This device", isFine: true, detail: "\(Self.machine), \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"),
             Check(id: "Microphone", isFine: microphone, detail: microphone ? "Allowed" : "Not allowed"),
             Check(
-                id: "Speech to text", isFine: SpeechTranscriber.isAvailable,
-                detail: !SpeechTranscriber.isAvailable
+                id: "Speech to text", isFine: hasSpeech,
+                detail: !hasSpeech
                     ? "Not on this device" : (hasEnglish == false ? "Ready, English downloads on first use" : "Ready")),
             Check(id: "Speech engine", isFine: true, detail: SpeechEngine.current.title),
             Check(
@@ -94,8 +99,8 @@ struct ChecksView: View {
             Check(id: "Words learned", isFine: true, detail: DictateLink.place.readVoice().learned.count.formatted()),
             Check(id: "Apple's AI", isFine: apple.isFine, detail: apple.detail),
             Check(
-                id: "Gemini", isFine: !usesGemini || Brain.geminiClient() != nil,
-                detail: usesGemini ? (Brain.geminiClient() == nil ? "No key saved" : "On") : "Off"),
+                id: "Gemini", isFine: !usesGemini || hasKey,
+                detail: usesGemini ? (hasKey ? "On" : "No key saved") : "Off"),
             Check(
                 id: "Shared folder", isFine: link != nil,
                 detail: link == nil ? "Missing: settings can't reach the keyboard" : "Works"),
@@ -110,7 +115,7 @@ struct ChecksView: View {
     /// What the keyboard says about the open engine.
     private var secondReading: String? { DictateLink.defaults.string(forKey: "secondReading") }
 
-    private static var appleIntelligence: (isFine: Bool, detail: String) {
+    nonisolated private static var appleIntelligence: (isFine: Bool, detail: String) {
         switch AppleCleaner.model.availability {
         case .available: (true, "Ready")
         case .unavailable(.appleIntelligenceNotEnabled): (false, "Turn on Apple Intelligence in Settings")

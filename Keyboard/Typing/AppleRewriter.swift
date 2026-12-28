@@ -30,27 +30,23 @@ enum Rewriter {
 
     static let timeLimit: Duration = .seconds(8)
 
-    static var isAvailable: Bool {
-        #if DEBUG
-            if Scripted.isOn { return true }
-        #endif
-        return Brain.geminiClient() != nil || AppleRewriter.isAvailable
-    }
-
     /// Called when the speaker starts to talk, so that the AI is awake by the time they stop.
     static func getReady(for tone: Tone) {
         #if DEBUG
             if Scripted.isOn { return }
         #endif
-        Brain.geminiClient()?.connect()
-        // Also behind Gemini, for when the internet is slow.
-        if AppleRewriter.isAvailable { ReadySession.prepare(tone.style.map(Rewrite.instructions) ?? AppleCleaner.instructions) }
+        let instructions = tone.style.map(Rewrite.instructions) ?? AppleCleaner.instructions
+        Task.detached(priority: .userInitiated) {
+            Brain.geminiClient()?.connect()
+            // Also behind Gemini, for when the internet is slow.
+            if AppleRewriter.isAvailable { ReadySession.prepare(instructions) }
+        }
     }
 
     /// `isTone` is true when the speaker picked a tone for a dictation: text that already reads
     /// that way then comes back unchanged instead of counting as a failure. `doubts` are words that
     /// may have been misheard, which the AI settles along the way.
-    static func rewrite(
+    @concurrent static func rewrite(
         _ text: String, style: Rewrite.Style, isTone: Bool, doubts: [VoiceMemory.Doubt] = []
     ) async -> Outcome {
         // One or two words don't get any shorter.

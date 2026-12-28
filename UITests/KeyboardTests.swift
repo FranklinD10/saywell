@@ -349,7 +349,8 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(shown(), typed)
 
         app.buttons["dictateMic"].press(forDuration: 1)
-        RunLoop.current.run(until: Date.now + 0.5)
+        let health = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Mic '")).firstMatch
+        XCTAssertTrue(health.waitForExistence(timeout: 30), "Didn't see the health line")
         picture("\(name)-4-health")
         XCUIDevice.shared.orientation = .portrait
         RunLoop.current.run(until: Date.now + 2)

@@ -1,7 +1,5 @@
-import AVFAudio
 import DictationCore
 import Foundation
-import Speech
 import UIKit
 
 /// One dictation recorded and transcribed inside the keyboard, with no help from the app.
@@ -23,12 +21,6 @@ final class InKeyboardDictation {
     private var startTimeout: Task<Void, Never>?
     /// Fixes names in the transcript, from the app's personal dictionary.
     private var correct: (String) -> String = { $0 }
-
-    /// The keyboard can only record once the user has allowed the microphone in the app, and
-    /// only with the speech model on the phone.
-    static var isAllowed: Bool {
-        AVAudioApplication.shared.recordPermission == .granted && SpeechTranscriber.isAvailable
-    }
 
     /// Longest wait for the microphone before the keyboard gives up on recording here.
     static let startLimit: Duration = .seconds(5)
