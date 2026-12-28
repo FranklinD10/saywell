@@ -153,7 +153,7 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(maker.waitForExistence(timeout: 10), "The home page doesn't say who made this")
         picture("app-0-home")
         settings.tap()
-        XCTAssertTrue(app.switches["Record from the app"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.switches["In games"].waitForExistence(timeout: 10), "Settings didn't open")
         picture("app-0-settings")
         let gemini = app.descendants(matching: .any)["Gemini, online"].firstMatch
         open("AI for tidying and tones", in: app, showing: gemini)
@@ -166,6 +166,9 @@ final class KeyboardTests: XCTestCase {
 
         let back = app.navigationBars.buttons.firstMatch
         if back.exists, back.isHittable { back.tap() }
+        let record = app.switches["Record from the app"]
+        scroll(to: record, in: app)
+        XCTAssertTrue(record.exists, "No switch to record from the app")
         open("Checks", in: app, showing: app.staticTexts["Shared folder"])
         picture("app-3-checks")
     }
@@ -630,16 +633,20 @@ final class KeyboardTests: XCTestCase {
     /// Opens a page from Settings. A busy simulator can lose a tap, so it gets a second try.
     private func open(_ row: String, in app: XCUIApplication, showing page: XCUIElement) {
         let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
-        for _ in 0..<3 where !found.waitForExistence(timeout: 5) {
-            // The rows are on the left, and the page that is open on the right.
-            (app.collectionViews.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX } ?? app.collectionViews.firstMatch).swipeUp()
-        }
+        scroll(to: found, in: app)
         XCTAssertTrue(found.waitForExistence(timeout: 5), "No row called \(row)")
         for _ in 0..<2 {
             found.tap()
             if page.waitForExistence(timeout: 12) { return }
         }
         XCTFail("\(row) didn't open")
+    }
+
+    private func scroll(to row: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<3 where !row.waitForExistence(timeout: 5) {
+            // The rows are on the left, and the page that is open on the right.
+            (app.collectionViews.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX } ?? app.collectionViews.firstMatch).swipeUp()
+        }
     }
 
     /// Now and then the simulator doesn't manage to start an app. A second try tells that from an app
