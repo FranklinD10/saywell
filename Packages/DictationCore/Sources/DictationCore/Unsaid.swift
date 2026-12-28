@@ -86,11 +86,14 @@ public enum Unsaid {
         if let parts = start.groups(like: greeting), let whole = parts[0], let word = parts[1] {
             text = String(start[whole.upperBound...])
             if said.greets {
-                hello = String(start[whole])
+                let greeting = start[word].lowercased()
+                // "Good evening" for a plain "hey" may be typed at eight in the morning.
+                let isOff = ["morning", "afternoon", "evening"].contains { greeting.hasSuffix($0) && !said.isAbout($0) }
+                hello = (isOff ? "Hello" : String(start[word])) + String(start[word.upperBound..<whole.upperBound])
                 if let who = parts[2], start[who].lowercased() != "there", !said.hasAll(String(start[who])) {
                     // A greeting was said, but not to this name.
-                    let isStiff = ["dear", "to whom it may concern"].contains(start[word].lowercased())
-                    hello = (isStiff ? "Hello" : String(start[word])) + String(start[who.upperBound..<whole.upperBound])
+                    let isStiff = ["dear", "to whom it may concern"].contains(greeting)
+                    hello = (isStiff || isOff ? "Hello" : String(start[word])) + String(start[who.upperBound..<whole.upperBound])
                 }
             } else if let who = parts[2], !TextStats.words(text).isEmpty, blanks(in: String(start[who]), said: said).isEmpty, said.hasAll(String(start[who])) {
                 // Only the person was said, as in "sir the car is ready".
@@ -216,6 +219,9 @@ private struct Said {
     }
 
     var thanks: Bool { has("thank", "thanks", "thankful", "appreciate", "grateful", "thx", "ty") }
+    func isAbout(_ time: String) -> Bool {
+        has(time) || (time == "evening" && has("tonight", "tonite", "night")) || (time == "morning" && has("gm"))
+    }
     /// "Can't wait to see you" is "I look forward to seeing you".
     var longs: Bool {
         has("forward") || like(#"\bcan(?:'t|not|t| not) wait\b|\b(?:see|meet) (?:you|u|ya)\b|\bhear(?:ing)? (?:back )?from (?:you|u)\b"#)

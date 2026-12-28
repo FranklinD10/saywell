@@ -46,7 +46,7 @@ enum SameMeaning {
     private static let question: String = {
         let address = "hey|hi|hello|yo|ok|okay|so|um|uh|and|but|well|please|good|morning|afternoon|evening|bro|brother|man|sir|madam|boss|guys|dude|my|friend"
         let verbs = "is|are|was|were|do|does|did|can|could|will|would|should|has|have|time|much|many|long|far|come|you|u|we|they"
-        return #"(?i)^\W*(?:(?:"# + address + #")\W+){0,4}(where|what|when|who|why|how|which)(?:'s|'re| (?:"# + verbs + #"))\b"#
+        return #"(?i)^\W*(?:(?:"# + address + #")\W+){0,4}(where|what|when|who|why|how|which)(?:'s|'re| (?:"# + verbs + #")|(?<=who) \w+)\b"#
     }()
 
     /// "Where are you?" must come back as a question, and "Are you coming?" not as "Yes, I am."
@@ -226,15 +226,18 @@ enum SameMeaning {
         private static func evened(_ text: String) -> String {
             var text = text.lowercased().replacing(#"(?<=\d),(?=\d{3}\b)"#, with: "")
                 .replacing(#"\b(?:100|(?:a |one )?hundred) ?(?:percent\b|%)"#, with: " ")
+            let figure = "(\\d+|" + small.keys.joined(separator: "|") + ")"
+            func number(_ word: String) -> Int { Int(word) ?? small[word] ?? 0 }
+            while let parts = text.pieces(of: #"\b"# + figure + " point " + figure + #"\b"#) {
+                text.replaceSubrange(parts.range, with: "\(number(parts[1])).\(number(parts[2]))")
+            }
             while let parts = text.pieces(of: #"\b(\d+)\.(\d+) ?(k|thousand|grand|m|mil|million)\b"#),
                 let value = Double("\(parts[1]).\(parts[2])")
             {
                 text.replaceSubrange(parts.range, with: String(Int(min(1e15, value * (parts[3].hasPrefix("m") ? 1_000_000 : 1000)).rounded())))
             }
             // The time it is, as a clock shows it.
-            let hour = "(\\d{1,2}|" + small.keys.joined(separator: "|") + ")"
-            func number(_ word: String) -> Int { Int(word) ?? small[word] ?? 0 }
-            while let parts = text.pieces(of: #"\b(?:a )?(quarter|half|(?:\d{1,2}|five|ten|twenty) minutes?) (to|before|past|after) "# + hour + #"\b"#) {
+            while let parts = text.pieces(of: #"\b(?:a )?(quarter|half|(?:\d{1,2}|five|ten|twenty) minutes?) (to|before|past|after) "# + figure + #"\b"#) {
                 let first = parts[1].split(separator: " ")[0]
                 let minutes = first == "quarter" ? 15 : (first == "half" ? 30 : (first == "twenty" ? 20 : number(String(first))))
                 let isBefore = parts[2] == "to" || parts[2] == "before"
