@@ -8,7 +8,6 @@ enum SettingsPage: Hashable {
     case tones
     case brain
     case checks
-    case licences
     #if DEBUG
         case compareModels
     #endif
@@ -25,7 +24,6 @@ struct SettingsPageView: View {
         case .tones: TonesView()
         case .brain: BrainView()
         case .checks: ChecksView()
-        case .licences: LicencesView()
         #if DEBUG
             case .compareModels: EvalView(model: model)
         #endif
@@ -145,8 +143,6 @@ struct SettingsView: View {
             } footer: {
                 Text("Recordings made in the app are deleted after 7 days. The keyboard keeps no recordings. Text stays until you delete it.")
             }
-
-            Section { pageLink(.licences) { settingRow("doc.text", "Licences", value: nil) } }
 
             Section { MadeBy().listRowBackground(Color.clear) }
         }
