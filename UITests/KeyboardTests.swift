@@ -261,7 +261,8 @@ final class KeyboardTests: XCTestCase {
     }
 
     private func expect(_ what: String, _ isTrue: @escaping () -> Bool) {
-        let deadline = Date.now + 12
+        // Long, because the first dictation on a slow Mac can take 20 seconds. It ends as soon as it is true.
+        let deadline = Date.now + 45
         while Date.now < deadline {
             if isTrue() { return }
             RunLoop.current.run(until: Date.now + 0.3)

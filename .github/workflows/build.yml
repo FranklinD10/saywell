@@ -49,9 +49,11 @@ jobs:
       matrix:
         include:
           - part: app
-            tests: testTonesInAnOrdinaryBox testASentMessageStaysSent testSetupAndSettings
+            tests: testTonesInAnOrdinaryBox testASentMessageStaysSent
           - part: game
-            tests: testTonesInAGame testTheNextMessageInAGame testBothLooks
+            tests: testTonesInAGame testTheNextMessageInAGame
+          - part: pages
+            tests: testSetupAndSettings testBothLooks
     steps:
       - uses: actions/checkout@v7
       - run: brew install --quiet xcodegen && xcodegen generate
