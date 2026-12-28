@@ -170,6 +170,30 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: Lifecycle
 
+    /// Only the first keyboard of a process waits for the process as well.
+    private static var isFirst = true
+    private let madeAt: Date = {
+        defer { KeyboardViewController.isFirst = false }
+        return KeyboardViewController.isFirst && Date.now.timeIntervalSince(Speed.processStart) < 10 ? Speed.processStart : .now
+    }()
+    private var hasOpened = false
+    /// The keys pressed since the keyboard opened, and how long the slowest and all of them took.
+    private var keyWork = (count: 0, total: 0.0, longest: 0.0)
+    private var micTappedAt: Date?
+    private var stoppedAt: Date?
+    private var toneTappedAt: Date?
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard !hasOpened, view.bounds.width > 0 else { return }
+        hasOpened = true
+        // After what this pass has yet to draw.
+        DispatchQueue.main.async { [madeAt] in
+            Speed.note(.open, since: madeAt)
+            MemoryLog.note(String(format: "opened took=%.3fs%@", Date.now.timeIntervalSince(madeAt), madeAt == Speed.processStart ? " fresh" : ""))
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         #if DEBUG
@@ -295,6 +319,12 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        if keyWork.count > 0 {
+            MemoryLog.note(String(
+                format: "keys n=%d average=%.1fms longest=%.1fms", keyWork.count, keyWork.total / Double(keyWork.count) * 1000,
+                keyWork.longest * 1000))
+            keyWork = (0, 0, 0)
+        }
         SecondReading.keyboardCloses()
         learnFromCorrections()
         if let waiting = draft { Self.left = (waiting, .now) }
@@ -354,7 +384,9 @@ final class KeyboardViewController: UIInputViewController {
             send(.stop)
             mode = .finishing
         case .idle, .notice, .opening, .draft:
+            if !hasAsked { micTappedAt = .now }
             #if DEBUG
+                stoppedAt = .now
                 if let sound = Scripted.sound {
                     Task { finish(raw: await SecondReading.read(fileAt: sound) ?? "not ready", id: UUID(), recordedHereAt: .now) }
                     return
@@ -461,6 +493,8 @@ final class KeyboardViewController: UIInputViewController {
         case .started(let microphone):
             source.text = microphone
             if mode == .waitingToRecord { mode = .recording }
+            Speed.note(.mic, since: micTappedAt)
+            micTappedAt = nil
             MemoryLog.note("recording")
         case .level(let level):
             show(level: level)
@@ -489,11 +523,13 @@ final class KeyboardViewController: UIInputViewController {
     private func stopRecordingHere() {
         guard mode == .recording || mode == .waitingToRecord, let recorder = inKeyboard else { return }
         let startedAt = recorder.startedAt ?? .now
+        stoppedAt = .now
         mode = .finishing
         MemoryLog.note("stop-tapped")
         let number = recordingNumber
         Task { @MainActor in
             let heard = await recorder.stop()
+            Speed.note(.hearing, since: stoppedAt)
             MemoryLog.note("heard words=\(heard.split(separator: " ").count)")
             // By now this one may have been called off, and the next one may be finishing.
             guard recordingHere, mode == .finishing, number == recordingNumber else { return }
@@ -785,6 +821,8 @@ final class KeyboardViewController: UIInputViewController {
         MemoryLog.note(String(format: "ready tone=%@ by=%@ after=%.1fs%@", String(picked.key.prefix(7)), rewritten == nil ? cleaner ?? "-" : "ai", seconds, note == nil ? "" : " noted"))
         cleaning = nil
         untyped = nil
+        Speed.note(.text, since: stoppedAt)
+        stoppedAt = nil
         let swapped = heard.swapped + (asksAI ? [] : heard.likely)
             + settled.map { Mishearing(heard: $0.heard, meant: $0.meant, isCertain: false) }
         let ready = Draft(raw: raw, said: said, clean: result.text, isTidied: isTidied, swapped: swapped, tone: picked, text: text)
@@ -995,6 +1033,7 @@ final class KeyboardViewController: UIInputViewController {
     /// else the last dictation while it is still in the box.
     private func toneTapped(_ picked: Tone) {
         guard rewriting == nil, mode != .finishing, mode != .cleaning else { return }
+        toneTappedAt = .now
         tone = picked
         if case .notice = mode { mode = .idle }
         defer { render() }
@@ -1139,6 +1178,11 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handle(_ key: KeyPad.Key) {
+        let began = Date.now
+        defer {
+            let took = Date.now.timeIntervalSince(began)
+            keyWork = (keyWork.count + 1, keyWork.total + took, max(keyWork.longest, took))
+        }
         if key == .hide {
             emojiMode = .off
             dismissKeyboard()
@@ -1276,6 +1320,9 @@ final class KeyboardViewController: UIInputViewController {
             switch outcome {
             case .done(let result, let note):
                 apply(result)
+                if let from = self.toneTappedAt { MemoryLog.note(String(format: "tone took=%.3fs", Date.now.timeIntervalSince(from))) }
+                Speed.note(.tone, since: self.toneTappedAt)
+                self.toneTappedAt = nil
                 if let note { self.mode = .notice(note) }
             case .failed(let why):
                 self.mode = .notice("\(why) Nothing was changed.")

@@ -95,7 +95,7 @@ jobs:
       - run: bash scripts/simulator.sh $TESTS
         env:
           TESTS: ${{ inputs.only }}
-      - run: grep -h "^NOTE" test.log; grep -hE "second-" keyboard.log | tail -20 | cut -c1-200
+      - run: grep -h "^NOTE" test.log; grep -hE "second-|opened|keys n|ready tone|tone took" keyboard.log | tail -60 | cut -c1-200
         if: always()
       - uses: actions/upload-artifact@v7
         if: always()

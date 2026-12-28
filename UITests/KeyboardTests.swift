@@ -173,7 +173,8 @@ final class KeyboardTests: XCTestCase {
     /// Every page on the way through a dictation, then the keyboard. The script runs this once
     /// in light and once in dark, to look at the pictures.
     func testEveryPage() {
-        XCUIDevice.shared.orientation = .landscapeLeft
+        // Turns the stand-ins for the AI on, which stay on.
+        launch([]).terminate()
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestFakes"]
         app.launch()
@@ -278,7 +279,7 @@ final class KeyboardTests: XCTestCase {
     func testSpokenCommands() {
         let app = launch([
             "-typesAtOnce", "-ownTones", "-says",
-            "\(said) make it former|make it shorter|scratch that|tell him to make it formal|i am at the garage now make it radio",
+            "\(said) make it former|make it shorter|scratch that|tell him to make it formal|i cant make the meeting tonight make it radio",
         ])
         let box = app.descendants(matching: .any)["demoBox"].firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 20))
@@ -300,6 +301,36 @@ final class KeyboardTests: XCTestCase {
         mic.tap()
         expect("the tone called by its name") { words().hasSuffix("Can't make the meeting tonight. Over.") }
         picture("spoken-2-own-tone")
+    }
+
+    /// Opens the keyboard again and again, types, dictates and changes the tone. The keyboard writes
+    /// down how long each took.
+    func testSpeed() {
+        let app = launch(["-typesAtOnce"])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        showSaywell(app)
+        let mic = app.buttons["dictateMic"]
+        for _ in 0..<8 {
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        }
+        for word in ["the", "quick", "brown", "fox", "jumps", "over"] {
+            for letter in word { press(String(letter), in: app) }
+            press("space", in: app)
+        }
+        for _ in 0..<3 {
+            app.buttons["tone-clean"].tap()
+            mic.tap()
+            expect("the words") { (box.value as? String ?? "").contains("meeting tonight") }
+            app.buttons["tone-formal"].tap()
+            app.buttons["tone-shorter"].tap()
+            app.buttons["tone-formal"].tap()
+        }
+        press("Hide keyboard", in: app)
+        RunLoop.current.run(until: Date.now + 2)
     }
 
     private func shown(_ app: XCUIApplication) -> String {
