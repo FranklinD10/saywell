@@ -47,7 +47,7 @@ final class KeyPad: UIView {
     private enum Gesture {
         case key(Placed)
         /// Pulled down on a letter, for the second character on its key.
-        case pulled(Placed, String)
+        case pulled(Placed, String, points: [CGPoint], times: [TimeInterval])
         /// Held on a letter: choosing among its accents.
         case accents(Placed, options: [String], chosen: Int)
         /// Dragging on the space bar: moving the cursor.
@@ -258,7 +258,8 @@ final class KeyPad: UIView {
                     abs(point.x - start.x) < placed.frame.width * 0.45
                 {
                     holdTimers.removeValue(forKey: id)?.invalidate()
-                    self.touches[id] = .pulled(placed, second)
+                    self.touches[id] = .pulled(
+                        placed, second, points: [start, point], times: [touch.timestamp - 0.05, touch.timestamp])
                 } else if case .character = placed.key, face == .letters,
                     hypot(point.x - start.x, point.y - start.y) > placed.frame.width * 0.9, self.touches.count == 1
                 {
@@ -276,13 +277,22 @@ final class KeyPad: UIView {
                     keyPoints[id] = point
                     if !metrics.isTablet, case .character(let text) = moved.key { popup.show(letter: shown(text), over: moved.frame) }
                 }
-            case .pulled(let placed, _):
-                if abs(point.x - start.x) > placed.frame.width * 0.6, face == .letters, self.touches.count == 1 {
+            case .pulled(let placed, let second, var points, var times):
+                for sample in event?.coalescedTouches(for: touch) ?? [touch] {
+                    points.append(sample.location(in: self))
+                    times.append(sample.timestamp)
+                }
+                if face == .letters, self.touches.count == 1,
+                    TabletKeys.isGlide(
+                        across: point.x - start.x, down: point.y - start.y, keyWidth: placed.frame.width, rowHeight: metrics.rowHeight)
+                {
                     // On to other letters: a word is being drawn after all.
-                    self.touches[id] = .swipe(points: [start, point], times: [touch.timestamp - 0.05, touch.timestamp])
-                    drawTrail([start, point])
+                    self.touches[id] = .swipe(points: points, times: times)
+                    drawTrail(points)
                 } else if point.y - start.y < metrics.rowHeight * 0.2 {
                     self.touches[id] = .key(placed)
+                } else {
+                    self.touches[id] = .pulled(placed, second, points: points, times: times)
                 }
             case .accents(let placed, let options, _):
                 let chosen = popup.accentIndex(at: convert(point, to: popup))
@@ -339,7 +349,7 @@ final class KeyPad: UIView {
                 case .shift: break
                 default: fire(placed.key, at: keyPoints[id])
                 }
-            case .pulled(_, let second):
+            case .pulled(_, let second, _, _):
                 onKey?(.character(second))
             case .accents(_, let options, let chosen):
                 onKey?(.character(options[chosen]))
@@ -496,7 +506,7 @@ final class KeyPad: UIView {
         let down = Set(touches.values.compactMap { gesture -> String? in
             switch gesture {
             case .key(let placed): return "\(placed.frame)"
-            case .pulled(let placed, let second):
+            case .pulled(let placed, let second, _, _):
                 pulled["\(placed.frame)"] = second
                 return "\(placed.frame)"
             default: return nil

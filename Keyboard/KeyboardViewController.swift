@@ -100,6 +100,7 @@ final class KeyboardViewController: UIInputViewController {
     /// The user knows that the app stopped listening, and that a tap records here instead.
     private var knowsAppStopped = false
     private static let longestRecording: TimeInterval = 5 * 60
+    private var recordingNumber = 0
     /// True right after a suggestion was picked, which adds a space: punctuation typed next
     /// goes before that space.
     private var autoSpace = false
@@ -358,6 +359,7 @@ final class KeyboardViewController: UIInputViewController {
         last = nil
         show(words: "")
         recordingHere = true
+        recordingNumber += 1
         mode = .waitingToRecord
         let recorder = inKeyboard ?? InKeyboardDictation(host: view)
         inKeyboard = recorder
@@ -403,10 +405,12 @@ final class KeyboardViewController: UIInputViewController {
         let startedAt = recorder.startedAt ?? .now
         mode = .finishing
         MemoryLog.note("stop-tapped")
+        let number = recordingNumber
         Task { @MainActor in
             let heard = await recorder.stop()
             MemoryLog.note("heard words=\(heard.split(separator: " ").count)")
-            guard recordingHere, mode == .finishing else { return }
+            // By now this one may have been called off, and the next one may be finishing.
+            guard recordingHere, mode == .finishing, number == recordingNumber else { return }
             if heard.isEmpty {
                 recordingHere = false
                 mode = .notice("Didn't catch anything.")
@@ -870,6 +874,14 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handle(_ key: KeyPad.Key) {
+        if key == .hide {
+            dismissKeyboard()
+            return
+        }
+        if key == .globe {
+            advanceToNextInputMode()
+            return
+        }
         if emojiMode == .searching, let search = emojiSearch {
             // The keys type into the emoji search, not the document.
             switch key {
@@ -879,14 +891,6 @@ final class KeyboardViewController: UIInputViewController {
             case .ret, .emoji: emojiMode = .browsing
             default: break
             }
-            return
-        }
-        if key == .hide {
-            dismissKeyboard()
-            return
-        }
-        if key == .globe {
-            advanceToNextInputMode()
             return
         }
         if key == .emoji {

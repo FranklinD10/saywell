@@ -31,6 +31,9 @@ struct VoiceView: View {
         .background(Theme.background)
         .safeAreaPadding(.bottom, 80)
         .onAppear { voice.refresh() }
+        .onChange(of: voice.openEngineWaits, initial: true) { _, waits in
+            if waits { Task { await voice.tryOpenEngine() } }
+        }
         .fullScreenCover(item: $reader) { reader in
             ReadingView(reader: reader, voice: voice) { next in
                 self.reader = nil

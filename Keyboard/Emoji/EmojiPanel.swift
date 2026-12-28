@@ -119,6 +119,10 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        // Both give way while the keyboard is lower than the panel, as when only the bar shows.
+        gridHeight.priority = .init(999)
+        let bottom = categoryBar.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor)
+        bottom.priority = .init(998)
         NSLayoutConstraint.activate([
             searchPill.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             searchPill.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
@@ -133,7 +137,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             categoryBar.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 2),
             categoryBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             categoryBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            categoryBar.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
+            bottom,
             categoryBar.heightAnchor.constraint(equalToConstant: 30),
         ])
         highlight(sections[0].emoji.isEmpty ? 1 : 0)

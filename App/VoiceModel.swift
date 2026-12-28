@@ -221,11 +221,28 @@ final class VoiceModel {
     private(set) var downloadFailed = false
     private(set) var hasOpenEngine = OpenSpeech.isInstalled
     @ObservationIgnored private var downloading: Task<Void, Never>?
+    @ObservationIgnored private var hasTriedOpenEngine = false
+
+    /// The open engine is here and the lines are read, but it never had its turn: something else
+    /// was running when the download ended, or the app was closed.
+    var openEngineWaits: Bool {
+        hasOpenEngine && progress == nil && score(of: SpeechEngine.cohere) == nil && count(of: .test) == ReadingSet.test.lines.count
+    }
+
+    /// Gives the open engine its turn, once.
+    func tryOpenEngine() async {
+        guard openEngineWaits, !hasTriedOpenEngine else { return }
+        hasTriedOpenEngine = true
+        await compare()
+    }
+
+    /// The reading page closed. The engine only stays loaded while something uses it.
+    func readingEnds() async { if progress == nil { await OpenSpeech.letGo() } }
 
     /// Fetches the open engine and, when the test's lines are there, lets it compete at once.
     func addOpenEngine() {
         guard downloading == nil, progress == nil else { return }
-        (download, downloadFailed) = (0, false)
+        (download, downloadFailed, hasTriedOpenEngine) = (0, false, false)
         downloading = Task {
             do {
                 try await OpenSpeech.download { part in Task { @MainActor in if self.download != nil { self.download = part } } }
@@ -234,7 +251,7 @@ final class VoiceModel {
             }
             hasOpenEngine = OpenSpeech.isInstalled
             (download, downloading) = (nil, nil)
-            if hasOpenEngine, count(of: .test) == ReadingSet.test.lines.count { await compare() }
+            await tryOpenEngine()
         }
     }
 

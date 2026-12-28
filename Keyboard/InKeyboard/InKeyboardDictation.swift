@@ -41,10 +41,14 @@ final class InKeyboardDictation {
     /// The text heard so far, with the dictionary applied.
     var text: String { correct(speech?.text ?? "") }
 
+    /// Counts the recordings, to tell a late answer from one that is still wanted.
+    private var number = 0
+
     func start(dictionary: PersonalDictionary?) {
         correct = { dictionary?.apply(to: $0) ?? $0 }
         startedAt = nil
         speech = nil
+        number += 1
         capture.start()
         startTimeout = Task { [weak self] in
             try? await Task.sleep(for: Self.startLimit)
@@ -57,9 +61,12 @@ final class InKeyboardDictation {
     /// Stops recording and returns the whole transcript.
     func stop() async -> String {
         startTimeout?.cancel()
+        let mine = number
         await capture.stop()
-        let heard = await speech?.finish() ?? ""
-        speech = nil
+        // The user may have called this one off by now and started the next.
+        guard mine == number, let speech else { return "" }
+        let heard = await speech.finish()
+        if self.speech === speech { self.speech = nil }
         return correct(heard)
     }
 

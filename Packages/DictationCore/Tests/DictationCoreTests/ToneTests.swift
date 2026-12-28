@@ -120,6 +120,18 @@ import Testing
 }
 
 @Suite struct TabletKeysTests {
+    @Test func aGlideToTheKeyBelowDrawsAWord() throws {
+        let metrics = KeyMetrics.fitting(width: 1180, screen: CGSize(width: 1180, height: 820), size: .full)
+        let keys = TabletKeys.rows(face: .letters, hasGlobe: true, width: 1180, margin: 3, metrics: metrics).joined()
+        let o = try #require(keys.first { $0.key == .character("o") }).frame
+        let k = try #require(keys.first { $0.key == .character("k") }).frame
+        let down = k.midY - o.midY
+        #expect(TabletKeys.isGlide(across: k.midX - o.midX, down: down, keyWidth: o.width, rowHeight: metrics.rowHeight))
+        // Straight down stays a pull, also when it goes far, and so does the start of any pull.
+        #expect(!TabletKeys.isGlide(across: o.width * 0.2, down: down * 1.3, keyWidth: o.width, rowHeight: metrics.rowHeight))
+        #expect(!TabletKeys.isGlide(across: o.width * 0.4, down: down * 0.4, keyWidth: o.width, rowHeight: metrics.rowHeight))
+    }
+
     @Test(arguments: [(834, 1194), (1194, 834), (1133, 744), (1366, 1024)], [KeyboardFace.letters, .numbers, .symbols])
     func everyRowFillsTheWidth(screen: (Int, Int), face: KeyboardFace) {
         for (size, hasGlobe) in [(KeyboardSize.full, true), (.low, false)] {

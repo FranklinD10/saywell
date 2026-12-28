@@ -37,6 +37,13 @@ public enum TabletKeys {
     private static let second = Dictionary(
         uniqueKeysWithValues: zip("qwertyuiopasdfghjklzxcvbnm,.", "1234567890@#$&*()'\"%-+=/;:!?").map { (String($0), String($1)) })
 
+    /// Whether a finger that went down from a letter is on its way to another one, so that it draws
+    /// a word. The key below is only half a key to the side.
+    public static func isGlide(across: CGFloat, down: CGFloat, keyWidth: CGFloat, rowHeight: CGFloat) -> Bool {
+        let across = abs(across)
+        return across > keyWidth * 0.6 || (across > keyWidth * 0.35 && down > rowHeight * 0.7)
+    }
+
     /// Four rows, each from edge to edge. `margin` is the space at both sides.
     public static func rows(
         face: KeyboardFace, hasGlobe: Bool, width: CGFloat, margin: CGFloat, metrics: KeyMetrics

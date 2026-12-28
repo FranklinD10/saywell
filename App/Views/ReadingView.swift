@@ -33,6 +33,7 @@ struct ReadingView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             reader.close()
+            Task { await voice.readingEnds() }
         }
     }
 

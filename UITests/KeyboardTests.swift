@@ -111,6 +111,11 @@ final class KeyboardTests: XCTestCase {
         press("emoji", in: app)
         RunLoop.current.run(until: Date.now + 1)
         picture("size-8-emoji")
+        // The key that hides the keyboard works while looking for an emoji too.
+        app.buttons["Search Emoji"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["End emoji search"].waitForExistence(timeout: 5), "The search didn't open")
+        press("Hide keyboard", in: app)
+        expect("the keyboard gone") { !app.buttons["End emoji search"].exists }
     }
 
     /// Opens the pages people set the keyboard up with, and tries the Gemini key box.

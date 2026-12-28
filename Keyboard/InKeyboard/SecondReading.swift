@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 final class SecondReading {
     private static let rate = 16_000.0
-    /// Two minutes: longer than the keyboard records.
+    /// Two minutes. Anything longer takes too much memory and time here, so Apple's words are used.
     private static let longest = 120 * 16_000
 
     /// The dictation being recorded or read right now.
@@ -18,6 +18,7 @@ final class SecondReading {
     private let from: AVAudioFormat
     private let to: AVAudioFormat
     private var sound: [Int16] = []
+    private var isTooLong = false
 
     /// Nil when Apple's engine should do the work alone.
     init?(sampleRate: Double) {
@@ -37,7 +38,13 @@ final class SecondReading {
 
     func append(_ pcm: Data) {
         let frames = AVAudioFrameCount(pcm.count / 2)
-        guard frames > 0, sound.count < Self.longest, let input = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: frames),
+        guard frames > 0, !isTooLong else { return }
+        guard sound.count < Self.longest else {
+            isTooLong = true
+            sound = []
+            return
+        }
+        guard let input = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: frames),
             let output = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: AVAudioFrameCount(Double(frames) * Self.rate / from.sampleRate) + 32)
         else { return }
         input.frameLength = frames
@@ -57,6 +64,11 @@ final class SecondReading {
 
     /// What was said, or nil when the engine can't tell in time.
     func text(within limit: Double? = nil) async -> String? {
+        // It only has the start, and that must not replace the whole.
+        guard !isTooLong else {
+            cancel()
+            return nil
+        }
         let samples = sound.map { Float($0) / 32_768 }
         sound = []
         let started = Date.now
@@ -64,22 +76,21 @@ final class SecondReading {
         let text = try? await withTimeLimit(.seconds(limit)) { try await OpenSpeech.transcribe(samples) }
         if text != nil {
             let took = Date.now.timeIntervalSince(started)
-            Self.isBusy = false
             Self.kills = 0
             Self.report(String(format: "Works, %.1f seconds", took))
             MemoryLog.note(String(format: "second-reading took=%.1fs", took))
         }
         if Self.current === self { Self.current = nil }
-        if text == nil {
-            // Not ready in time, as happens the first time. It gets ready anyway, for the next one.
-            Task {
-                try? await OpenSpeech.getReady()
-                if Self.current == nil { await Self.rest() }
-            }
-        } else {
-            await Self.rest()
-        }
+        // If it wasn't ready in time, as happens the first time, it still gets ready for the next one.
+        await Self.rest()
         return text
+    }
+
+    /// The dictation was called off, or its words came from somewhere else.
+    func cancel() {
+        sound = []
+        if Self.current === self { Self.current = nil }
+        Task { await Self.rest() }
     }
 
     #if DEBUG
@@ -140,21 +151,27 @@ final class SecondReading {
     /// Shown on the app's Checks page.
     private static func report(_ words: String) { DictateLink.defaults.set(words, forKey: "secondReading") }
 
+    /// How many times it is being loaded right now.
+    private static var loads = 0
+
     private static func load() {
         isBusy = true
-        Task.detached(priority: .userInitiated) {
+        loads += 1
+        Task(priority: .userInitiated) {
             let started = Date.now
             try? await OpenSpeech.getReady()
-            let took = Date.now.timeIntervalSince(started)
-            await MainActor.run { MemoryLog.note(String(format: "second-engine-loaded took=%.1fs", took)) }
-            // The dictation was called off meanwhile.
-            if await current == nil { await rest() }
+            loads -= 1
+            MemoryLog.note(String(format: "second-engine-loaded took=%.1fs", Date.now.timeIntervalSince(started)))
+            // The dictation may have been called off meanwhile.
+            await rest()
         }
     }
 
+    /// Lets the engine go, unless a dictation needs it or it is still being loaded.
     private static func rest() async {
+        guard current == nil, loads == 0 else { return }
         await OpenSpeech.letGo()
-        isBusy = false
+        if current == nil, loads == 0, isBusy { isBusy = false }
     }
 
     /// The first time, iOS takes many seconds to prepare the engine for this keyboard. That is done
@@ -163,14 +180,20 @@ final class SecondReading {
         let version = ProcessInfo.processInfo.operatingSystemVersionString
         guard isWanted, UserDefaults.standard.string(forKey: "secondReadingWarm") != version, hasRoom else { return }
         isBusy = true
+        loads += 1
         Task {
-            guard (try? await OpenSpeech.getReady()) != nil else { return isBusy = false }
-            UserDefaults.standard.set(version, forKey: "secondReadingWarm")
-            MemoryLog.note("second-engine-warm")
+            if (try? await OpenSpeech.getReady()) != nil {
+                UserDefaults.standard.set(version, forKey: "secondReadingWarm")
+                MemoryLog.note("second-engine-warm")
+            }
+            loads -= 1
             await rest()
         }
     }
 
     /// The keyboard goes away: iOS may close it from here on, and that means nothing.
-    static func keyboardCloses() { if isBusy { isBusy = false } }
+    static func keyboardCloses() {
+        if isBusy { isBusy = false }
+        Task { await rest() }
+    }
 }

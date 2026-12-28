@@ -126,7 +126,7 @@ final class LiveSpeech {
         await setup?.value
         continuation?.finish()
         guard let analyzer, fed > 0 else {
-            cancel()
+            stopListening()
             return transcript.text
         }
         // Finishing normally takes well under a second. If it stalls, cut it short.
@@ -151,6 +151,11 @@ final class LiveSpeech {
     }
 
     func cancel() {
+        stopListening()
+        second?.cancel()
+    }
+
+    private func stopListening() {
         setup?.cancel()
         continuation?.finish()
         results?.cancel()
