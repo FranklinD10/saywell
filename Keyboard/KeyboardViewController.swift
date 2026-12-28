@@ -1395,20 +1395,23 @@ final class KeyboardViewController: UIInputViewController {
     private func lookAtTheClipboard(_ look: Look) async -> String? {
         guard canReachApp, look != .opening || readsFreely else { return nil }
         // Asking twice at the same time would ask the user twice.
-        if let readingClipboard { return await readingClipboard.value }
-        let reading = Task { await readTheClipboard(again: look == .pasting) }
+        if let readingClipboard {
+            let text = await readingClipboard.value
+            if text != nil || look != .pasting { return text }
+        }
+        let reading = Task { await readTheClipboard(look) }
         readingClipboard = reading
         defer { readingClipboard = nil }
         return await reading.value
     }
 
-    private func readTheClipboard(again: Bool) async -> String? {
+    private func readTheClipboard(_ look: Look) async -> String? {
         let count = await SystemClipboard.count()
         let isNew = count != clipboardCount
         if !isNew {
+            guard look == .pasting else { return nil }
+            // Not there when it can't be kept, or was deleted. Then it is only read again to be pasted.
             if let known = DictateLink.place.readClips().current { return known.text }
-            // It is not in the list, or no longer. It only comes from the clipboard again to be pasted.
-            guard again else { return nil }
         }
         let (text, wasFree) = await SystemClipboard.read()
         clipboardCount = count
