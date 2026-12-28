@@ -37,9 +37,12 @@ final class KeyboardViewController: UIInputViewController {
         #if targetEnvironment(simulator)
             true
         #else
-            hasFullAccess
+            fullAccess
         #endif
     }
+    /// iOS answers this from another process, now and then slowly. So it is asked once each time the
+    /// keyboard opens, and not for every key.
+    private lazy var fullAccess = hasFullAccess
     private var observer: DarwinObserver?
     private var timer: Timer?
     private let memory: UserDefaults? = DictateLink.defaults
@@ -276,6 +279,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        fullAccess = hasFullAccess
         observer = DarwinObserver(DictateLink.stateChanged) { [weak self] in
             Task { @MainActor in self?.refresh() }
         }
@@ -2627,7 +2631,7 @@ final class KeyboardViewController: UIInputViewController {
         // A light tap on every key, as Apple's keyboard gives. iOS only lets a keyboard with
         // Full Access use the haptic engine.
         keyPad.onTouchDown = { [weak self] in
-            guard let self, self.hasFullAccess else { return }
+            guard let self, self.fullAccess else { return }
             self.haptics.impactOccurred(intensity: 0.6)
         }
 
