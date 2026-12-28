@@ -65,6 +65,54 @@ final class KeyboardTests: XCTestCase {
         picture("game-6-next-message")
     }
 
+    /// Every size of the keyboard in a game, with a dictation from the bar alone.
+    func testKeyboardSizes() {
+        let app = launch(["-game"])
+        let chat = app.staticTexts["gameChat"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        showSaywell(app)
+        let (smaller, bigger) = (app.buttons["Smaller keyboard"], app.buttons["Bigger keyboard"])
+        // It may have been left at another size by the test before.
+        while bigger.waitForExistence(timeout: 2) { bigger.tap() }
+        picture("size-1-full")
+        smaller.tap()
+        XCTAssertTrue(bigger.waitForExistence(timeout: 5), "No way back to the big keys")
+        picture("size-2-low")
+        press("h", in: app)
+        press("i", in: app)
+        expect("two letters") { chat.label.lowercased() == "[hi]" }
+        // A pull down on a letter types its second character.
+        let q = app.keys.matching(NSPredicate(format: "label ==[c] 'q'")).firstMatch
+        q.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            .press(forDuration: 0.05, thenDragTo: q.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.1)))
+        expect("a number from the letter Q") { chat.label.lowercased() == "[hi1]" }
+        press("numbers", in: app)
+        picture("size-3-numbers")
+        press("letters", in: app)
+        press("return", in: app)
+        expect("the message sent") { chat.label == "[]" }
+
+        smaller.tap()
+        XCTAssertTrue(app.buttons["return"].waitForExistence(timeout: 5), "The bar has no Return")
+        picture("size-4-bar")
+        app.buttons["tone-formal"].tap()
+        app.buttons["dictateMic"].tap()
+        expect("a formal message from the bar") { chat.label == "[\(self.formal)]" }
+        picture("size-5-bar-typed")
+        app.buttons["return"].tap()
+        expect("the message sent from the bar") { chat.label == "[]" }
+        bigger.tap()
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: Date.now + 2)
+        picture("size-6-low-upright")
+        bigger.tap()
+        RunLoop.current.run(until: Date.now + 1)
+        picture("size-7-full-upright")
+        press("emoji", in: app)
+        RunLoop.current.run(until: Date.now + 1)
+        picture("size-8-emoji")
+    }
+
     /// Opens the pages people set the keyboard up with, and tries the Gemini key box.
     func testSetupAndSettings() {
         XCUIDevice.shared.orientation = .landscapeLeft

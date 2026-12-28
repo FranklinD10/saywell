@@ -59,8 +59,20 @@ final class KeyboardViewController: UIInputViewController {
     private var step = Tone.clean
     /// Whether there is an AI to change the tone with. Looked up when the keyboard appears.
     private var canRewrite = false
-    /// True when the bar has room for the tones next to the suggestions.
+    /// True on an iPad: the bar has room for the tones next to the suggestions, and the keys are
+    /// where Apple's iPad keyboard has them.
     private var isWide = false
+    /// How much of the screen the keyboard takes right now.
+    private var shownSize = KeyboardSize.full
+    private let shrink = UIButton(type: .system)
+    private let grow = UIButton(type: .system)
+    /// Delete and Return, for when only the bar shows.
+    private let barDelete = UIButton(type: .system)
+    private let barReturn = UIButton(type: .system)
+    private var barDeleteTimer: Timer?
+    private let barWave = Waveform()
+    private let leading = UIStackView()
+    private let keysView = UIView()
     private let toneBar = UIStackView()
     private var toneButtons: [Tone: UIButton] = [:]
     private var wholeHeight: NSLayoutConstraint?
@@ -71,7 +83,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// The emoji keyboard: off, browsing the panel, or searching with the keys.
     private enum EmojiMode: Equatable { case off, browsing, searching }
-    private var emojiMode: EmojiMode = .off { didSet { render() } }
+    private var emojiMode: EmojiMode = .off { didSet { if emojiMode != oldValue { render() } } }
     private lazy var emojiRecents = EmojiRecents(defaults: memory)
     private lazy var emojiPanel: EmojiPanel? = typing.emojiIndex.map { EmojiPanel(index: $0, recents: emojiRecents) }
     private lazy var emojiSearch: EmojiSearchBar? = typing.emojiIndex.map { EmojiSearchBar(index: $0, recents: emojiRecents) }
@@ -137,8 +149,10 @@ final class KeyboardViewController: UIInputViewController {
         }
         MemoryLog.note("appeared")
         canRewrite = Rewriter.isAvailable
-        globe.isHidden = !needsInputModeSwitchKey
+        placeGlobe()
         keyPad.returnTitle = ReturnKeyLabel.title(for: textDocumentProxy.returnKeyType)
+        barReturn.setTitle(keyPad.returnTitle, for: .normal)
+        barReturn.setImage(keyPad.returnTitle == nil ? UIImage(systemName: "return") : nil, for: .normal)
         // Tells the app's setup screens that the keyboard is on screen with Full Access.
         try? link?.keyboardSeen(at: .now)
         if mode == .opening { mode = .idle }
@@ -164,13 +178,51 @@ final class KeyboardViewController: UIInputViewController {
         let width = view.bounds.width
         guard width > 0 else { return }
         let screen = view.window?.windowScene?.screen ?? UIScreen.main
-        let metrics = KeyMetrics.fitting(width: width, screen: screen.bounds.size)
-        guard metrics != keyPad.metrics else { return }
+        let picked = size
+        let metrics = KeyMetrics.fitting(width: width, screen: screen.bounds.size, size: picked)
+        let new = metrics.isTablet ? picked : .full
+        guard metrics != keyPad.metrics || new != shownSize else { return }
         keyPad.metrics = metrics
-        isWide = metrics != .phone
-        keysHeight?.constant = metrics.height
-        wholeHeight?.constant = Self.barHeight + metrics.height + 8
+        isWide = metrics.isTablet
+        shownSize = new
+        let keysTall = new == .bar ? 0 : metrics.height
+        keysView.isHidden = new == .bar
+        keysHeight?.constant = keysTall
+        wholeHeight?.constant = Self.barHeight + keysTall + 8
+        placeGlobe()
+        if new == .bar { emojiMode = .off }
         updateTyping()
+    }
+
+    /// How much of the screen the user wants an iPad's keyboard to take. Games have a size of their
+    /// own, and start out with the lower keys.
+    private var size: KeyboardSize {
+        get { UserDefaults.standard.string(forKey: sizeKey).flatMap(KeyboardSize.init) ?? (isGame ? .low : .full) }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: sizeKey) }
+    }
+    private var sizeKey: String { isGame ? "size-game" : "size-text" }
+
+    private func resize(to new: KeyboardSize?) {
+        guard let new else { return }
+        size = new
+        UIDevice.current.playInputClick()
+        fitKeys()
+    }
+
+    /// An iPad has the globe among its keys. When those are away, and on a phone, it is in the bar.
+    private func placeGlobe() {
+        let isNeeded = needsInputModeSwitchKey
+        if isNeeded, isWide, shownSize != .bar {
+            if keyPad.globe !== globe {
+                leading.removeArrangedSubview(globe)
+                globe.removeFromSuperview()
+                keyPad.globe = globe
+            }
+        } else {
+            keyPad.globe = nil
+            if globe.superview !== leading { leading.insertArrangedSubview(globe, at: 0) }
+        }
+        globe.isHidden = !isNeeded
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -183,6 +235,7 @@ final class KeyboardViewController: UIInputViewController {
         timer?.invalidate()
         timer = nil
         keyPad.stopRepeatingDelete()
+        stopBarDelete()
         rewriting?.cancel()
         rewriting = nil
         levelTimer?.invalidate()
@@ -293,7 +346,7 @@ final class KeyboardViewController: UIInputViewController {
         learnFromCorrections()
         swappable = nil
         last = nil
-        preview.text = ""
+        show(words: "")
         recordingHere = true
         mode = .waitingToRecord
         let recorder = inKeyboard ?? InKeyboardDictation(host: view)
@@ -312,9 +365,9 @@ final class KeyboardViewController: UIInputViewController {
             if mode == .waitingToRecord { mode = .recording }
             MemoryLog.note("recording")
         case .level(let level):
-            waveform.level = level
+            show(level: level)
         case .text(let heard):
-            if mode == .recording { preview.text = heard }
+            if mode == .recording { show(words: heard) }
         case .failed:
             // Recording here did not work (iOS may have closed this route). Carry out the tap
             // through the app instead, and keep doing so until the keyboard is next loaded.
@@ -370,7 +423,7 @@ final class KeyboardViewController: UIInputViewController {
         try? link?.keyboardSeen(at: .now)
         turn = send(.start)
         Rewriter.getReady(for: tone)
-        preview.text = ""
+        show(words: "")
         mode = .waitingToRecord
     }
 
@@ -447,7 +500,7 @@ final class KeyboardViewController: UIInputViewController {
             }
             switch state.phase {
             case .recording:
-                preview.text = state.text
+                show(words: state.text)
                 if let microphone = state.microphone { source.text = microphone }
             case .finished, .failed: mode = .finishing; refresh()
             case .idle: break
@@ -476,7 +529,7 @@ final class KeyboardViewController: UIInputViewController {
         learnFromCorrections()
         // Words this speaker is known to be misheard on are put right first.
         let heard = DictateLink.place.readVoice().correct(raw, sense: typing.sense)
-        preview.text = heard.text
+        show(words: heard.text)
         step = .clean
         mode = .cleaning
         cleaning = Task { await tidyAndType(heard, id: id, recordedHereAt: recordedHereAt) }
@@ -518,7 +571,7 @@ final class KeyboardViewController: UIInputViewController {
         ).run(raw) { [weak self] partial in
             Task { @MainActor in
                 guard let self, self.mode == .cleaning, self.step == .clean else { return }
-                self.preview.text = partial
+                self.show(words: partial)
             }
         }
         return (result, result.cleanedByRules ? RuleCleanup.name : (result.usedFallback ? apple?.name : model?.name))
@@ -539,7 +592,7 @@ final class KeyboardViewController: UIInputViewController {
         var note: String?
         if let style = picked.style, canRewrite {
             step = picked
-            preview.text = result.text
+            show(words: result.text)
             render()
             switch await Rewriter.rewrite(result.text, style: style, isTone: true, doubts: doubts) {
             case .done(let answer, let remark):
@@ -818,6 +871,14 @@ final class KeyboardViewController: UIInputViewController {
             }
             return
         }
+        if key == .hide {
+            dismissKeyboard()
+            return
+        }
+        if key == .globe {
+            advanceToNextInputMode()
+            return
+        }
         if key == .emoji {
             emojiPanel?.refresh()
             emojiMode = .browsing
@@ -873,7 +934,7 @@ final class KeyboardViewController: UIInputViewController {
             deleteWord()
         case .moveCursor(let offset):
             proxy.adjustTextPosition(byCharacterOffset: offset)
-        case .shift, .face, .emoji:
+        case .shift, .face, .emoji, .globe, .hide:
             break
         }
         lastKeyWasSpace = key == .space
@@ -1015,6 +1076,8 @@ final class KeyboardViewController: UIInputViewController {
         noteWhatTheBoxShows(before)
         followCorrections()
         if isUntouched { earlierMessages = before }
+        // Another box can want another size.
+        if isWide, size != shownSize { view.setNeedsLayout() }
         if keyPad.shift != .locked {
             let wantsCapital: Bool
             switch proxy.autocapitalizationType {
@@ -1152,7 +1215,14 @@ final class KeyboardViewController: UIInputViewController {
         mic.isHidden = busy
         done.isHidden = !busy
         cancel.isHidden = !busy
-        hide.isHidden = busy || !isWide
+        // With the keys away, the bar has to do what matters most.
+        let isBar = shownSize == .bar
+        hide.isHidden = busy || !isBar
+        barDelete.isHidden = busy || !isBar
+        barReturn.isHidden = busy || !isBar
+        barWave.isHidden = !busy || !isBar
+        shrink.isHidden = busy || !isWide || shownSize.smaller == nil
+        grow.isHidden = busy || !isWide || shownSize.bigger == nil
         undo.isHidden = busy || swappable == nil
         toneBar.isHidden = !isWide || !canRewrite || (emojiMode == .searching && !busy)
         let toneIsFixed = mode == .finishing || mode == .cleaning || rewriting != nil
@@ -1169,18 +1239,19 @@ final class KeyboardViewController: UIInputViewController {
         done.alpha = working ? 0.6 : 1
         working ? spinner.startAnimating() : spinner.stopAnimating()
         waveform.isWaiting = mode != .recording
+        barWave.isWaiting = mode != .recording
         source.isHidden = mode != .recording
         if mode == .recording, levelTimer == nil, !recordingHere {
             levelTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, let link = self.link else { return }
-                    self.waveform.level = link.readLevel()
+                    self.show(level: link.readLevel())
                 }
             }
         } else if mode != .recording {
             levelTimer?.invalidate()
             levelTimer = nil
-            waveform.level = 0
+            show(level: 0)
         }
 
         var note: String?
@@ -1204,14 +1275,28 @@ final class KeyboardViewController: UIInputViewController {
         case .finishing: status.text = "Finishing"
         case .cleaning: status.text = step.working
         }
+        // The end of a long sentence is what was just said.
+        message.lineBreakMode = busy ? .byTruncatingHead : .byTruncatingTail
         if busy {
-            message.isHidden = true
+            message.isHidden = !isBar
             suggestionRow.isHidden = true
+            show(words: preview.text ?? "")
         } else {
             message.text = note
             message.isHidden = note == nil
             suggestionRow.isHidden = note != nil
         }
+    }
+
+    /// The words heard so far: under the waveform, or in the bar when that is all there is.
+    private func show(words: String) {
+        preview.text = words
+        if isBusy, shownSize == .bar { message.text = words.isEmpty || mode == .finishing ? status.text : words }
+    }
+
+    private func show(level: Float) {
+        waveform.level = level
+        barWave.level = level
     }
 
     /// Holding the mic shows, in one line, whether each part the keyboard relies on is working.
@@ -1234,6 +1319,26 @@ final class KeyboardViewController: UIInputViewController {
 
     private func renderStatus(listening: Bool) {
         render()
+    }
+
+    /// Held, it goes on deleting, a word at a time after a while, as the delete key does.
+    private func startBarDelete() {
+        stopBarDelete()
+        handle(.delete)
+        var count = 0
+        barDeleteTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                count += 1
+                // Nothing for the first half second, or a tap would delete twice.
+                guard count > 4 else { return }
+                if count < 16 { self?.handle(.delete) } else if count % 3 == 0 { self?.handle(.deleteWord) }
+            }
+        }
+    }
+
+    private func stopBarDelete() {
+        barDeleteTimer?.invalidate()
+        barDeleteTimer = nil
     }
 
     private func barButton(_ symbol: String, label: String, action: @escaping () -> Void) -> UIButton {
@@ -1296,6 +1401,39 @@ final class KeyboardViewController: UIInputViewController {
         cancel.accessibilityLabel = "Cancel dictation"
         cancel.addAction(UIAction { [weak self] _ in self?.cancelTapped() }, for: .touchUpInside)
 
+        for (button, symbol, label) in [
+            (shrink, "rectangle.compress.vertical", "Smaller keyboard"), (grow, "rectangle.expand.vertical", "Bigger keyboard"),
+        ] {
+            button.setImage(
+                UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)), for: .normal)
+            button.tintColor = .label
+            button.accessibilityLabel = label
+            button.isHidden = true
+        }
+        shrink.addAction(UIAction { [weak self] _ in self?.resize(to: self?.shownSize.smaller) }, for: .touchUpInside)
+        grow.addAction(UIAction { [weak self] _ in self?.resize(to: self?.shownSize.bigger) }, for: .touchUpInside)
+
+        barDelete.setImage(UIImage(systemName: "delete.left"), for: .normal)
+        barDelete.accessibilityLabel = "delete"
+        barDelete.addAction(UIAction { [weak self] _ in self?.startBarDelete() }, for: .touchDown)
+        barDelete.addAction(UIAction { [weak self] _ in self?.stopBarDelete() }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        barReturn.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+        barReturn.accessibilityLabel = "return"
+        barReturn.addAction(UIAction { [weak self] _ in self?.handle(.ret) }, for: .touchUpInside)
+        for button in [barDelete, barReturn] {
+            button.tintColor = .label
+            button.backgroundColor = .tertiarySystemFill
+            button.layer.cornerRadius = 10
+            button.isHidden = true
+            let width = button.widthAnchor.constraint(equalToConstant: 64)
+            width.priority = UILayoutPriority(999)
+            width.isActive = true
+        }
+        barWave.isHidden = true
+        let waveWidth = barWave.widthAnchor.constraint(equalToConstant: 128)
+        waveWidth.priority = UILayoutPriority(999)
+        waveWidth.isActive = true
+
         roundButton(mic, symbol: "mic.fill", label: "Start dictation") { [weak self] in self?.micTapped() }
         mic.accessibilityIdentifier = "dictateMic"
         roundButton(done, symbol: "checkmark", label: "Finish dictation") { [weak self] in self?.micTapped() }
@@ -1330,9 +1468,9 @@ final class KeyboardViewController: UIInputViewController {
         message.numberOfLines = 2
         message.adjustsFontSizeToFitWidth = true
 
-        let leading = UIStackView(arrangedSubviews: [globe, hide, undo, cancel])
+        for view in [globe, hide, shrink, grow, undo, cancel] { leading.addArrangedSubview(view) }
         leading.spacing = 4
-        for button in [globe, hide, undo] {
+        for button in [globe, hide, shrink, grow, undo] {
             // Never squeezed by a long message. Just under required, since a hidden one is 0 wide.
             let width = button.widthAnchor.constraint(equalToConstant: 34)
             width.priority = UILayoutPriority(999)
@@ -1363,7 +1501,7 @@ final class KeyboardViewController: UIInputViewController {
         leading.setContentHuggingPriority(.required, for: .horizontal)
         middle.setContentHuggingPriority(.defaultLow, for: .horizontal)
         middle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let bar = UIStackView(arrangedSubviews: [leading, toneBar, middle, trailing])
+        let bar = UIStackView(arrangedSubviews: [leading, toneBar, barWave, middle, barDelete, barReturn, trailing])
         bar.spacing = 6
         bar.alignment = .fill
         barContents = [leading, middle, trailing]
@@ -1427,7 +1565,7 @@ final class KeyboardViewController: UIInputViewController {
             self.haptics.impactOccurred(intensity: 0.6)
         }
 
-        let keys = UIView()
+        let keys = keysView
         var keyViews: [UIView] = [keyPad, panel]
         if let emojiPanel {
             keyViews.append(emojiPanel)

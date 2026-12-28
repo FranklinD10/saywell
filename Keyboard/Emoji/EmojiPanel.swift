@@ -25,6 +25,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     private let sectionTitle = UILabel()
 
     static let cell: CGFloat = 40
+    private lazy var gridHeight = grid.heightAnchor.constraint(equalToConstant: 3 * Self.cell)
 
     init(index: EmojiIndex, recents: EmojiRecents) {
         self.index = index
@@ -50,6 +51,13 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         for category in EmojiIndex.Category.allCases {
             sections.append((category.title, category.symbol, byCategory[category] ?? []))
         }
+    }
+
+    /// As many rows of emoji as there is room for.
+    override func layoutSubviews() {
+        let rows = max(2, floor((bounds.height - 92) / Self.cell))
+        if gridHeight.constant != rows * Self.cell { gridHeight.constant = rows * Self.cell }
+        super.layoutSubviews()
     }
 
     /// Re-reads the recent emoji, for when the panel opens again.
@@ -121,7 +129,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
             grid.topAnchor.constraint(equalTo: sectionTitle.bottomAnchor, constant: 2),
             grid.leadingAnchor.constraint(equalTo: leadingAnchor),
             grid.trailingAnchor.constraint(equalTo: trailingAnchor),
-            grid.heightAnchor.constraint(equalToConstant: 3 * Self.cell),
+            gridHeight,
             categoryBar.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 2),
             categoryBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             categoryBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),

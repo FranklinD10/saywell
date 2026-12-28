@@ -59,6 +59,8 @@ jobs:
             tests: testTonesInAnOrdinaryBox testASentMessageStaysSent
           - part: game
             tests: testTonesInAGame testTheNextMessageInAGame
+          - part: sizes
+            tests: testKeyboardSizes --dark testKeyboardSizes
           - part: pages
             tests: testSetupAndSettings testEveryPage --dark testEveryPage
           - part: voice

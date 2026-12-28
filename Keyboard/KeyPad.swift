@@ -7,21 +7,9 @@ import UIKit
 /// lands on the nearer one, and several fingers can type at once. Pop-ups (the enlarged letter
 /// and the accent row) are a separate view drawn over the keys and the bar above them.
 final class KeyPad: UIView {
-    enum Key: Equatable {
-        case character(String)
-        case shift, delete, space, ret
-        case face(Face)
-        /// Deletes the word before the cursor (a flick left on delete, or delete held long).
-        case deleteWord
-        /// Moves the cursor by this many characters (dragging on the space bar).
-        case moveCursor(Int)
-        /// Opens the emoji panel.
-        case emoji
-    }
-
-    enum Face: Equatable {
-        case letters, numbers, symbols
-    }
+    typealias Key = KeyboardKey
+    typealias Face = KeyboardFace
+    private typealias Placed = PlacedKey
 
     enum Shift: Equatable {
         case off, once, locked
@@ -41,15 +29,25 @@ final class KeyPad: UIView {
     /// The return key's label from the text field ("send", "search"); nil shows the return arrow.
     var returnTitle: String? { didSet { if returnTitle != oldValue { setNeedsDisplay() } } }
 
-    private struct Placed {
-        let key: Key
-        var frame: CGRect
+    /// The button that goes to the next keyboard. An iPad has it among the keys; nil when it is
+    /// somewhere else, or when iOS shows one of its own.
+    var globe: UIView? {
+        didSet {
+            guard globe !== oldValue else { return }
+            if oldValue?.superview === self { oldValue?.removeFromSuperview() }
+            if let globe {
+                globe.translatesAutoresizingMaskIntoConstraints = true
+                insertSubview(globe, belowSubview: popup)
+            }
+            rebuild()
+        }
     }
 
     /// What one finger is doing.
     private enum Gesture {
         case key(Placed)
-        /// A key, and where the finger is on it.
+        /// Pulled down on a letter, for the second character on its key.
+        case pulled(Placed, String)
         /// Held on a letter: choosing among its accents.
         case accents(Placed, options: [String], chosen: Int)
         /// Dragging on the space bar: moving the cursor.
@@ -130,6 +128,18 @@ final class KeyPad: UIView {
     private func rebuild() {
         let width = bounds.width - 2 * Self.margin
         guard width > 0 else { return }
+        defer {
+            // Room above the keys for what is drawn over the top row.
+            let above = metrics.rowHeight + 24
+            popup.frame = bounds.insetBy(dx: 0, dy: -above)
+            popup.bounds.origin = CGPoint(x: 0, y: -above)
+            setNeedsDisplay()
+        }
+        if metrics.isTablet {
+            rows = TabletKeys.rows(face: face, hasGlobe: globe != nil, width: bounds.width, margin: Self.margin, metrics: metrics)
+            globe?.frame = rows.joined().first { $0.key == .globe }?.frame ?? .zero
+            return
+        }
         let gap = metrics.keyGap
         let unit = (width - 9 * gap) / 10
         let side = unit * 1.3
@@ -149,7 +159,7 @@ final class KeyPad: UIView {
         }
 
         for (index, row) in keys(for: face).enumerated() {
-            let y = 6 + CGFloat(index) * (metrics.rowHeight + metrics.rowGap)
+            let y = metrics.edge + CGFloat(index) * (metrics.rowHeight + metrics.rowGap)
             switch index {
             case 0, 1:
                 placed.append(centred(row, width: unit, y: y))
@@ -176,11 +186,6 @@ final class KeyPad: UIView {
             }
         }
         rows = placed
-        // Room above the keys for what is drawn over the top row.
-        let above = metrics.rowHeight + 24
-        popup.frame = bounds.insetBy(dx: 0, dy: -above)
-        popup.bounds.origin = CGPoint(x: 0, y: -above)
-        setNeedsDisplay()
     }
 
     // MARK: Touch
@@ -223,7 +228,7 @@ final class KeyPad: UIView {
             case .space:
                 hold(id, after: 0.35) { [weak self] in self?.beginCursor(id) }
             case .character(let text):
-                if metrics.enlargesLetters { popup.show(letter: shown(text), over: placed.frame) }
+                if !metrics.isTablet { popup.show(letter: shown(text), over: placed.frame) }
                 if !Accents.options(for: text).isEmpty {
                     hold(id, after: 0.4) { [weak self] in self?.beginAccents(id, placed) }
                 }
@@ -249,6 +254,11 @@ final class KeyPad: UIView {
                     stopRepeatingDelete()
                     self.touches[id] = nil
                     onKey?(.deleteWord)
+                } else if let second = second(on: placed.key), point.y - start.y > metrics.rowHeight * 0.3,
+                    abs(point.x - start.x) < placed.frame.width * 0.45
+                {
+                    holdTimers.removeValue(forKey: id)?.invalidate()
+                    self.touches[id] = .pulled(placed, second)
                 } else if case .character = placed.key, face == .letters,
                     hypot(point.x - start.x, point.y - start.y) > placed.frame.width * 0.9, self.touches.count == 1
                 {
@@ -264,7 +274,15 @@ final class KeyPad: UIView {
                     holdTimers.removeValue(forKey: id)?.invalidate()
                     self.touches[id] = .key(moved)
                     keyPoints[id] = point
-                    if metrics.enlargesLetters, case .character(let text) = moved.key { popup.show(letter: shown(text), over: moved.frame) }
+                    if !metrics.isTablet, case .character(let text) = moved.key { popup.show(letter: shown(text), over: moved.frame) }
+                }
+            case .pulled(let placed, _):
+                if abs(point.x - start.x) > placed.frame.width * 0.6, face == .letters, self.touches.count == 1 {
+                    // On to other letters: a word is being drawn after all.
+                    self.touches[id] = .swipe(points: [start, point], times: [touch.timestamp - 0.05, touch.timestamp])
+                    drawTrail([start, point])
+                } else if point.y - start.y < metrics.rowHeight * 0.2 {
+                    self.touches[id] = .key(placed)
                 }
             case .accents(let placed, let options, _):
                 let chosen = popup.accentIndex(at: convert(point, to: popup))
@@ -321,6 +339,8 @@ final class KeyPad: UIView {
                 case .shift: break
                 default: fire(placed.key, at: keyPoints[id])
                 }
+            case .pulled(_, let second):
+                onKey?(.character(second))
             case .accents(_, let options, let chosen):
                 onKey?(.character(options[chosen]))
             case .cursor:
@@ -379,6 +399,13 @@ final class KeyPad: UIView {
         guard steps != 0 else { return }
         touches[id] = .cursor(lastX: lastX + CGFloat(steps) * Self.pointsPerCharacter)
         onKey?(.moveCursor(steps))
+    }
+
+    /// The second character on a key, which only an iPad's keys have.
+    private func second(on key: Key) -> String? {
+        guard metrics.isTablet, face == .letters || key == .character(",") || key == .character("."), case .character(let text) = key
+        else { return nil }
+        return TabletKeys.pulledDown(text)
     }
 
     private func shown(_ text: String) -> String {
@@ -465,9 +492,15 @@ final class KeyPad: UIView {
     }
 
     override func draw(_ rect: CGRect) {
+        var pulled: [String: String] = [:]
         let down = Set(touches.values.compactMap { gesture -> String? in
-            if case .key(let placed) = gesture { return "\(placed.frame)" }
-            return nil
+            switch gesture {
+            case .key(let placed): return "\(placed.frame)"
+            case .pulled(let placed, let second):
+                pulled["\(placed.frame)"] = second
+                return "\(placed.frame)"
+            default: return nil
+            }
         })
         // While the space bar moves the cursor, the keys go blank, as Apple's do.
         let blank = isMovingCursor
@@ -489,7 +522,12 @@ final class KeyPad: UIView {
                 UIBezierPath(roundedRect: placed.frame.offsetBy(dx: 0, dy: 1), cornerRadius: metrics.cornerRadius).fill()
                 (blank ? fill.withAlphaComponent(0.5) : fill).setFill()
                 shape.fill()
-                if !blank { drawLabel(placed.key, in: placed.frame, lit: lit, action: action) }
+                if blank { continue }
+                if let second = pulled["\(placed.frame)"] {
+                    draw(text: second, size: metrics.letterSize, in: placed.frame, ink: isDark ? .white : .black)
+                } else {
+                    drawLabel(placed.key, in: placed.frame, lit: lit, action: action)
+                }
             }
         }
     }
@@ -511,7 +549,18 @@ final class KeyPad: UIView {
         let ink: UIColor = action || lit || !isDark ? .black : .white
         switch key {
         case .character(let text):
-            draw(text: shown(text), size: face == .letters ? metrics.letterSize : metrics.letterSize - 2, in: frame, ink: ink)
+            guard let second = second(on: key) else {
+                draw(text: shown(text), size: face == .letters ? metrics.letterSize : metrics.letterSize - 2, in: frame, ink: ink)
+                break
+            }
+            // Both characters on the key: one above the other, or side by side on low keys.
+            let isLow = metrics.rowHeight < 50
+            let small = ink.withAlphaComponent(isDark ? 0.55 : 0.45)
+            let above = isLow
+                ? CGRect(x: frame.maxX - 24, y: frame.minY + 2, width: 20, height: 18)
+                : CGRect(x: frame.minX, y: frame.minY + 4, width: frame.width, height: frame.height * 0.32)
+            draw(text: second, size: isLow ? 12 : 15, in: above, ink: small)
+            draw(text: shown(text), size: metrics.letterSize, in: isLow ? frame : frame.offsetBy(dx: 0, dy: frame.height * 0.13), ink: ink)
         case .space:
             if frame.width > 240 {
                 draw(text: "Saywell by Franklin", size: 15, in: frame, ink: ink.withAlphaComponent(isDark ? 0.7 : 0.55))
@@ -531,13 +580,15 @@ final class KeyPad: UIView {
         case .face(let next):
             let title = switch next {
             case .letters: "ABC"
-            case .numbers: "123"
+            case .numbers: metrics.isTablet ? ".?123" : "123"
             case .symbols: "#+="
             }
             draw(text: title, size: 16, in: frame, ink: ink)
         case .emoji:
             draw(symbol: "face.smiling", in: frame, ink: ink)
-        case .deleteWord, .moveCursor:
+        case .hide:
+            draw(symbol: "keyboard.chevron.compact.down", in: frame, ink: ink)
+        case .deleteWord, .moveCursor, .globe:
             break
         }
     }
@@ -567,7 +618,8 @@ final class KeyPad: UIView {
 
     override var accessibilityElements: [Any]? {
         get {
-            let keys = rows.flatMap { $0 }
+            // The globe is a button of its own.
+            let keys = rows.flatMap { $0 }.filter { $0.key != .globe }
             let isUpToDate = keys.count == spokenKeys.count && zip(keys, spokenKeys).allSatisfy { placed, spoken in
                 spoken.accessibilityFrameInContainerSpace == placed.frame
                     && spoken.accessibilityLabel == spokenName(of: placed.key)
@@ -581,7 +633,7 @@ final class KeyPad: UIView {
                     return element
                 }
             }
-            return spokenKeys
+            return spokenKeys + (globe.map { [$0] } ?? [])
         }
         set {}
     }
@@ -597,7 +649,8 @@ final class KeyPad: UIView {
         case .face(.numbers): "numbers"
         case .face(.symbols): "symbols"
         case .emoji: "emoji"
-        case .deleteWord, .moveCursor: ""
+        case .hide: "Hide keyboard"
+        case .deleteWord, .moveCursor, .globe: ""
         }
     }
 }
@@ -621,7 +674,8 @@ enum Accents {
         case "-": ["–", "—", "•"]
         case "$": ["¢", "£", "€", "¥", "₹"]
         case "&": ["§"]
-        case ".": ["…"]
+        case ".": ["…", "?", "!"]
+        case ",": ["!", "?"]
         case "?": ["¿"]
         case "!": ["¡"]
         case "'": ["‘", "’", "`"]

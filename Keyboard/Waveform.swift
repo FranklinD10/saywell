@@ -37,7 +37,7 @@ final class Waveform: UIView {
     @objc private func step() {
         let target = CGFloat(isWaiting ? 0 : level)
         shown = target > shown ? shown + (target - shown) * 0.6 : shown * 0.82 + target * 0.18
-        setNeedsDisplay()
+        if !isHidden { setNeedsDisplay() }
     }
 
     override func draw(_ rect: CGRect) {

@@ -109,10 +109,53 @@ import Testing
         #expect(portrait.rowHeight > KeyMetrics.phone.rowHeight)
         #expect(landscape.rowHeight > portrait.rowHeight)
         // The bar and the keys together leave most of a game visible.
-        #expect(landscape.height + 52 < 834 * 0.42)
+        #expect(landscape.height + 52 < 834 * 0.45)
+        let low = KeyMetrics.fitting(width: 1194, screen: CGSize(width: 1194, height: 834), size: .low)
+        #expect(low.height + 52 < 834 * 0.3)
+        #expect(KeyMetrics.fitting(width: 320, screen: CGSize(width: 1194, height: 834), size: .low) == .phone)
         // Floating on an iPad, and a phone on its side.
         #expect(KeyMetrics.fitting(width: 320, screen: CGSize(width: 1194, height: 834)) == .phone)
         #expect(KeyMetrics.fitting(width: 844, screen: CGSize(width: 844, height: 390)) == .phone)
+    }
+}
+
+@Suite struct TabletKeysTests {
+    @Test(arguments: [(834, 1194), (1194, 834), (1133, 744), (1366, 1024)], [KeyboardFace.letters, .numbers, .symbols])
+    func everyRowFillsTheWidth(screen: (Int, Int), face: KeyboardFace) {
+        for (size, hasGlobe) in [(KeyboardSize.full, true), (.low, false)] {
+            let metrics = KeyMetrics.fitting(width: CGFloat(screen.0), screen: CGSize(width: screen.0, height: screen.1), size: size)
+            let rows = TabletKeys.rows(face: face, hasGlobe: hasGlobe, width: CGFloat(screen.0), margin: 3, metrics: metrics)
+            #expect(rows.count == 4)
+            for row in rows {
+                #expect(abs(row[row.count - 1].frame.maxX - CGFloat(screen.0 - 3)) < 0.01)
+                for (left, right) in zip(row, row.dropFirst()) {
+                    #expect(abs(right.frame.minX - left.frame.maxX - metrics.keyGap) < 0.01)
+                }
+                #expect(row.allSatisfy { $0.frame.width >= 44 && $0.frame.maxY <= metrics.height })
+            }
+            #expect(rows.joined().contains { $0.key == .globe } == hasGlobe)
+        }
+    }
+
+    @Test func keysAreWhereAnIPadHasThem() throws {
+        let metrics = KeyMetrics.fitting(width: 1194, screen: CGSize(width: 1194, height: 834))
+        let rows = TabletKeys.rows(face: .letters, hasGlobe: true, width: 1194, margin: 3, metrics: metrics)
+        #expect(rows.map { $0[$0.count - 1].key } == [.delete, .ret, .shift, .hide])
+        #expect(rows[2][0].key == .shift)
+        let space = try #require(rows[3].first { $0.key == .space })
+        #expect(space.frame.width > 500)
+        #expect(Set(rows.joined().map(\.key).compactMap { if case .character(let text) = $0 { text } else { nil } }).count == 28)
+    }
+
+    @Test func pullingDownTypesNumbers() {
+        #expect("qwertyuiop".compactMap { TabletKeys.pulledDown(String($0)) }.joined() == "1234567890")
+        #expect(TabletKeys.pulledDown(".") == "?")
+        #expect(TabletKeys.pulledDown("€") == nil)
+    }
+
+    @Test func sizesGoUpAndDown() {
+        #expect(KeyboardSize.full.smaller == .low && KeyboardSize.low.smaller == .bar && KeyboardSize.bar.smaller == nil)
+        #expect(KeyboardSize.bar.bigger == .low && KeyboardSize.low.bigger == .full && KeyboardSize.full.bigger == nil)
     }
 }
 
