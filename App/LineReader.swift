@@ -18,6 +18,8 @@ final class LineReader: Identifiable {
     private(set) var phase = Phase.starting
     private(set) var index: Int
     private(set) var level: Float = 0
+    /// Why it paused by itself.
+    private(set) var note: String?
     /// How the line before came out.
     private(set) var last: (line: ReadingLine, marks: [WordMatch.Mark])?
     /// What had been learned before these lines, to show what is new.
@@ -43,6 +45,12 @@ final class LineReader: Identifiable {
         index = set.lines.firstIndex { !voice.isRead($0) } ?? 0
         recorder.onLevel = { [weak self] level, isSpeaking in Task { @MainActor in self?.show(level, isSpeaking) } }
         recorder.onLine = { [weak self] samples in Task { @MainActor in self?.finishLine(samples) } }
+        recorder.onTooLong = { [weak self] in
+            Task { @MainActor in
+                self?.pause()
+                self?.note = "There is too much noise to hear where you stop. Read this one again when it's quieter."
+            }
+        }
         recorder.onLost = { [weak self] in Task { @MainActor in self?.pause() } }
     }
 
@@ -80,14 +88,10 @@ final class LineReader: Identifiable {
 
     private func listen() {
         phase = .listening
+        note = nil
         guard isScripted else {
             recorder.listen()
-            patience?.cancel()
-            patience = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(45))
-                guard !Task.isCancelled, self?.phase == .listening else { return }
-                self?.pause()
-            }
+            waitForWords()
             return
         }
         script?.cancel()
@@ -102,10 +106,22 @@ final class LineReader: Identifiable {
         }
     }
 
+    private func waitForWords() {
+        patience?.cancel()
+        patience = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(45))
+            guard !Task.isCancelled, self?.phase == .listening else { return }
+            self?.pause()
+        }
+    }
+
     private func show(_ level: Float, _ isSpeaking: Bool) {
         guard phase == .listening || phase == .speaking else { return }
         self.level = level
-        if isSpeaking { phase = .speaking }
+        guard isSpeaking != (phase == .speaking) else { return }
+        phase = isSpeaking ? .speaking : .listening
+        // It was only a cough, so the wait starts again.
+        if !isSpeaking { waitForWords() }
     }
 
     private func finishLine(_ samples: [Int16]) {

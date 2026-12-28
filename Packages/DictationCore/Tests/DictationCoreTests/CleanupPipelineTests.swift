@@ -233,6 +233,29 @@ import Testing
         #expect(result.usedFallback)
     }
 
+    /// Nobody waits for a model that failed once, and all parts together have one time limit.
+    @Test func aLongTextDoesNotWaitForEver() async {
+        let text = sentences(count: 15, wordsEach: 20)
+        let chunks = Chunker.chunks(text)
+        let offline = FakeCleaner { _, _ in throw CleanerError.unavailable }
+        let second = FakeCleaner { raw, _ in raw }
+        let saved = await CleanupPipeline(cleaner: offline, fallback: second, totalTimeout: { .seconds($0) }).run(text) { _ in }
+        #expect(saved.status == .cleaned && saved.usedFallback)
+        #expect(offline.inputs == [chunks[0]])
+        #expect(second.inputs == chunks)
+
+        let slow = FakeCleaner { _, _ in
+            try? await Task.sleep(for: .seconds(3))
+            return "Too late."
+        }
+        let started = ContinuousClock.now
+        let result = await CleanupPipeline(cleaner: slow, chunkTimeout: .seconds(2), totalTimeout: { _ in .milliseconds(80) })
+            .run(text) { _ in }
+        #expect(result.text == chunks.joined(separator: "\n\n"))
+        #expect(slow.inputs == [chunks[0]])
+        #expect(ContinuousClock.now - started < .seconds(1))
+    }
+
     @Test func guardRejectionDoesNotTryTheFallback() async {
         let first = FakeCleaner { _, _ in "" }
         let second = FakeCleaner { _, _ in "Hello there." }

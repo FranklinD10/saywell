@@ -73,7 +73,17 @@ final class SecondReading {
         sound = []
         let started = Date.now
         let limit = limit ?? SecondEar.patience(for: Double(samples.count) / Self.rate)
-        let text = try? await withTimeLimit(.seconds(limit)) { try await OpenSpeech.transcribe(samples) }
+        Self.reads += 1
+        let text = try? await withTimeLimit(.seconds(limit)) {
+            // Lowered when the work really ends, which can be after the time is up.
+            defer {
+                Task { @MainActor in
+                    Self.reads -= 1
+                    await Self.rest()
+                }
+            }
+            return try await OpenSpeech.transcribe(samples)
+        }
         if text != nil {
             let took = Date.now.timeIntervalSince(started)
             Self.kills = 0
@@ -151,8 +161,9 @@ final class SecondReading {
     /// Shown on the app's Checks page.
     private static func report(_ words: String) { DictateLink.defaults.set(words, forKey: "secondReading") }
 
-    /// How many times it is being loaded right now.
+    /// How many times it is being loaded right now, and how many recordings it is reading.
     private static var loads = 0
+    private static var reads = 0
 
     private static func load() {
         isBusy = true
@@ -169,9 +180,9 @@ final class SecondReading {
 
     /// Lets the engine go, unless a dictation needs it or it is still being loaded.
     private static func rest() async {
-        guard current == nil, loads == 0 else { return }
+        guard current == nil, loads == 0, reads == 0 else { return }
         await OpenSpeech.letGo()
-        if current == nil, loads == 0, isBusy { isBusy = false }
+        if current == nil, loads == 0, reads == 0, isBusy { isBusy = false }
     }
 
     /// The first time, iOS takes many seconds to prepare the engine for this keyboard. That is done

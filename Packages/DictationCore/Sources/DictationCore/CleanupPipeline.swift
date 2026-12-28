@@ -36,6 +36,7 @@ public struct CleanupPipeline: Sendable {
     private let cleaner: (any Cleaner)?
     private let fallback: (any Cleaner)?
     private let chunkTimeout: Duration
+    private let totalTimeout: (@Sendable (_ chunks: Int) -> Duration)?
     private let guardLevel: CleanupGuard.Level
     private let rules: Bool
     private let doubts: [VoiceMemory.Doubt]
@@ -45,9 +46,10 @@ public struct CleanupPipeline: Sendable {
     /// With no `cleaner` at all, the rules do the whole job. `rules: false` leaves a chunk with
     /// no accepted output exactly as heard and an accepted one exactly as the model wrote it,
     /// for measuring a model by itself. `doubts` are words the cleaner may take for others.
+    /// `totalTimeout` is for all chunks together: what is left when it runs out is done by the rules.
     public init(
         cleaner: (any Cleaner)?, fallback: (any Cleaner)? = nil, chunkTimeout: Duration = .seconds(20),
-        guardLevel: CleanupGuard.Level = .standard, rules: Bool = true, doubts: [VoiceMemory.Doubt] = []
+        totalTimeout: (@Sendable (_ chunks: Int) -> Duration)? = nil, guardLevel: CleanupGuard.Level = .standard, rules: Bool = true, doubts: [VoiceMemory.Doubt] = []
     ) {
         self.doubts = doubts
         self.rules = rules
@@ -55,6 +57,7 @@ public struct CleanupPipeline: Sendable {
         self.cleaner = cleaner
         self.fallback = fallback
         self.chunkTimeout = chunkTimeout
+        self.totalTimeout = totalTimeout
     }
 
     public func run(_ raw: String, onPartial: @escaping @Sendable (String) -> Void) async -> CleanupResult {
@@ -74,6 +77,10 @@ public struct CleanupPipeline: Sendable {
         var rejections: [GuardVerdict.Reason] = []
         var usedFallback = false
         var rejectedOutputs: [String] = []
+        let end = totalTimeout.map { ContinuousClock.now + $0(chunks.count) }
+        // One that failed once, such as an online one without a connection, isn't asked again.
+        var cleaner = cleaner
+        func timeLeft() -> Duration { end.map { min(chunkTimeout, $0 - .now) } ?? chunkTimeout }
 
         for chunk in chunks {
             let prefix = finished
@@ -81,9 +88,14 @@ public struct CleanupPipeline: Sendable {
                 onPartial((prefix + [partial]).joined(separator: "\n\n"))
             }
             var output: String?
-            if let cleaner { output = try? await cleanWithTimeout(cleaner, chunk, onPartial: report) }
-            if output == nil, cleaner != nil, let fallback {
-                output = try? await cleanWithTimeout(fallback, chunk, onPartial: report)
+            if let model = cleaner, timeLeft() > .zero {
+                // With another one to ask, the first doesn't get all the time there is.
+                let limit = fallback == nil || end == nil ? timeLeft() : min(timeLeft(), chunkTimeout * 5 / 8)
+                output = try? await cleanWithTimeout(model, chunk, within: limit, onPartial: report)
+                if output == nil, end != nil, fallback != nil { cleaner = nil }
+            }
+            if output == nil, self.cleaner != nil, let fallback, timeLeft() > .zero {
+                output = try? await cleanWithTimeout(fallback, chunk, within: timeLeft(), onPartial: report)
                 if output != nil { usedFallback = true }
             }
             let cleaned = output.map(CleanupPrompt.sanitize)
@@ -118,7 +130,7 @@ public struct CleanupPipeline: Sendable {
     /// Returns when the cleaner finishes or the timeout passes, whichever is first. A cleaner that
     /// ignores cancellation is abandoned, not waited for, and its late partials are dropped.
     private func cleanWithTimeout(
-        _ cleaner: any Cleaner, _ chunk: String, onPartial: @escaping @Sendable (String) -> Void
+        _ cleaner: any Cleaner, _ chunk: String, within timeout: Duration, onPartial: @escaping @Sendable (String) -> Void
     ) async throws -> String {
         let race = Race()
         let work = Task {
@@ -126,7 +138,6 @@ public struct CleanupPipeline: Sendable {
                 if race.isOpen { onPartial(partial) }
             }
         }
-        let timeout = chunkTimeout
         return try await withCheckedThrowingContinuation { continuation in
             Task {
                 let result = await work.result

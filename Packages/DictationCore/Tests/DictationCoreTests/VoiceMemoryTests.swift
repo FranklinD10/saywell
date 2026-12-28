@@ -109,6 +109,27 @@ import Testing
         #expect(memory.correct("Make it former", sense: sense).text == "Make it former")
     }
 
+    /// Which line was read first makes no difference.
+    @Test func aLineReadEarlierCountsToo() {
+        let right = Array(repeating: (line: "The former one was good.", heard: "The former one was good."), count: 6)
+        let wrong = (line: "Make it formal.", heard: "Make it former.")
+        for lines in [right + [wrong], [wrong] + right] {
+            var memory = VoiceMemory()
+            memory.learn(lines: lines)
+            #expect(memory.correct("Make it former", sense: sense).text == "Make it former")
+        }
+    }
+
+    /// Words put right on a hunch are named, so that changing them back can be learned from.
+    @Test func likelyWordsAreNamed() {
+        let sense = WordSense(support: { word, _, _ in word == "called" ? 4 : (word == "cold" ? 2 : 0) }, isWord: { _ in true })
+        let result = taught("He called me.", "He cold me.").correct("It is cold.", sense: sense)
+        #expect(result.text == "It is cold.")
+        #expect(result.best == "It is called.")
+        #expect(result.swapped.isEmpty)
+        #expect(result.likely.map(\.meant) == ["called"])
+    }
+
     @Test func aBadReadingTeachesNothing() {
         #expect(taught("Make it formal before you send it.", "What is on the television tonight then").mishearings.isEmpty)
         #expect(taught("I think they are in the car.", "I think there on a car.").mishearings.isEmpty)

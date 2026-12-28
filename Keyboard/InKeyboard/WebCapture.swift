@@ -20,7 +20,9 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let webView: WKWebView
     private var loaded = false
     private var wantsStart = false
-    private var stopped: CheckedContinuation<Void, Never>?
+    /// Who waits for the page to let go of the microphone.
+    private var waiting: [Int: CheckedContinuation<Void, Never>] = [:]
+    private var stops = 0
 
     init(host: UIView) {
         let configuration = WKWebViewConfiguration()
@@ -50,20 +52,22 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     /// Lets go of the microphone. Returns once the page has handed over its last chunk.
     func stop() async {
         wantsStart = false
+        stops += 1
+        let mine = stops
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            stopped = continuation
+            waiting[mine] = continuation
             webView.evaluateJavaScript("dictateStop()")
             // The page answers within a few milliseconds. Never wait on it for long.
-            Task { [weak self] in
+            Task {
                 try? await Task.sleep(for: .milliseconds(700))
-                self?.pageStopped()
+                waiting.removeValue(forKey: mine)?.resume()
             }
         }
     }
 
     private func pageStopped() {
-        stopped?.resume()
-        stopped = nil
+        for one in waiting.values { one.resume() }
+        waiting = [:]
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -110,21 +114,31 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     private static let page = """
         <!doctype html><meta charset="utf-8"><script>
-        let ctx, stream, source, node, running = false;
+        // `turn` counts the starts and stops. A start whose turn is over gives its microphone back.
+        let ctx, stream, source, node, running = false, turn = 0;
         const post = (m) => webkit.messageHandlers.dictate.postMessage(m);
         async function dictateStart() {
           if (running) return;
           running = true;
+          const mine = ++turn;
+          let newStream, newCtx;
+          const giveBack = () => {
+            if (newStream) newStream.getTracks().forEach((t) => t.stop());
+            if (newCtx) newCtx.close().catch(() => {});
+          };
           try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: {
+            newStream = await navigator.mediaDevices.getUserMedia({ audio: {
               channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-            ctx = new AudioContext();
-            await ctx.resume();
-            if (!running) { stream.getTracks().forEach((t) => t.stop()); ctx.close(); return; }
+            if (mine !== turn) return giveBack();
+            newCtx = new AudioContext();
+            await newCtx.resume();
+            if (mine !== turn) return giveBack();
+            stream = newStream;
+            ctx = newCtx;
             source = ctx.createMediaStreamSource(stream);
             node = ctx.createScriptProcessor(4096, 1, 1);
             node.onaudioprocess = (event) => {
-              if (!running) return;
+              if (!running || mine !== turn) return;
               const input = event.inputBuffer.getChannelData(0);
               const pcm = new Int16Array(input.length);
               for (let i = 0; i < input.length; i++) {
@@ -141,16 +155,21 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             node.connect(ctx.destination);
             post({ type: "started", rate: ctx.sampleRate, device: stream.getAudioTracks()[0].label });
           } catch (error) {
+            giveBack();
+            if (mine !== turn) return;
             running = false;
+            ctx = stream = source = node = null;
             post({ type: "error", message: (error && (error.name + ": " + error.message)) || String(error) });
           }
         }
         async function dictateStop() {
           running = false;
-          try { node && node.disconnect(); source && source.disconnect(); } catch (e) {}
-          if (stream) stream.getTracks().forEach((t) => t.stop());
-          if (ctx) { try { await ctx.close(); } catch (e) {} }
+          turn++;
+          const [oldCtx, oldStream, oldSource, oldNode] = [ctx, stream, source, node];
           ctx = stream = source = node = null;
+          try { oldNode && oldNode.disconnect(); oldSource && oldSource.disconnect(); } catch (e) {}
+          if (oldStream) oldStream.getTracks().forEach((t) => t.stop());
+          if (oldCtx) { try { await oldCtx.close(); } catch (e) {} }
           post({ type: "stopped" });
         }
         </script>

@@ -77,7 +77,7 @@ struct ReadingView: View {
                 .transition(.opacity)
                 .accessibilityIdentifier("lineToRead")
             LevelDots(level: reader.level, color: Theme.accentText).frame(height: 44)
-            Text(hint).font(.title3).foregroundStyle(Theme.secondary)
+            Text(hint).font(.title3).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).frame(maxWidth: 620)
             if let last = reader.last { Text(marked(last.marks)).font(.callout).multilineTextAlignment(.center).frame(maxWidth: 700) }
         }
         .animation(.easeInOut(duration: 0.2), value: reader.line.id)
@@ -86,7 +86,7 @@ struct ReadingView: View {
     private var hint: String {
         switch reader.phase {
         case .starting: "One moment"
-        case .paused: "Paused"
+        case .paused: reader.note ?? "Paused"
         case .speaking: "Listening"
         default: reader.index == 0 ? "Read this out loud, the way you normally talk" : "Read this out loud"
         }

@@ -10,6 +10,8 @@ final class LineRecorder: @unchecked Sendable {
     var onLevel: (@Sendable (Float, Bool) -> Void)?
     /// A line is finished.
     var onLine: (@Sendable ([Int16]) -> Void)?
+    /// The sound doesn't stop, so nobody can tell where the line ends.
+    var onTooLong: (@Sendable () -> Void)?
     /// A call came in, or headphones came or went.
     var onLost: (@Sendable () -> Void)?
 
@@ -100,23 +102,28 @@ final class LineRecorder: @unchecked Sendable {
         guard let heard = converted(buffer), !heard.isEmpty else { return }
         let sum = heard.reduce(0.0) { $0 + pow(Double($1) / 32768, 2) }
         let decibels = 10 * log10(max(sum / Double(heard.count), 1e-10))
-        let (isSpeaking, line) = lock.withLock { () -> (Bool, [Int16]?) in
-            guard isListening else { return (false, nil) }
+        let (isSpeaking, line, isTooLong) = lock.withLock { () -> (Bool, [Int16]?, Bool) in
+            guard isListening else { return (false, nil, false) }
             samples += heard
             switch gate.hear(decibels: decibels, seconds: Double(heard.count) / Double(Self.sampleRate)) {
             case .waiting:
                 if samples.count > Self.lead { samples.removeFirst(samples.count - Self.lead) }
-                return (false, nil)
+                return (false, nil, false)
             case .speaking:
-                return (true, nil)
+                return (true, nil, false)
             case .finished:
                 isListening = false
                 defer { samples = [] }
-                return (false, samples)
+                return (false, samples, false)
+            case .tooLong:
+                isListening = false
+                samples = []
+                return (false, nil, true)
             }
         }
         onLevel?(Float(min(max((decibels + 55) / 35, 0), 1)), isSpeaking)
         if let line { onLine?(line) }
+        if isTooLong { onTooLong?() }
     }
 
     private func converted(_ buffer: AVAudioPCMBuffer) -> [Int16]? {

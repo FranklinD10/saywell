@@ -280,13 +280,16 @@ final class VoiceModel {
     /// Starts from nothing each time, because each engine gets other words wrong.
     private func relearn() async {
         let lines = ([ReadingSet.test] + sets).flatMap(\.lines).filter(isRead)
-        var fresh = memory
-        fresh.forgetLines()
+        var results: [(line: String, heard: String)] = []
         for (index, line) in lines.enumerated() {
             progress = Progress(done: index, total: lines.count, what: "Learning your words")
             guard let heard = await hear(line, with: engine) else { continue }
-            fresh.learn(line: line.text, heard: dictionary.correct(heard.text))
+            results.append((line.text, dictionary.correct(heard.text)))
         }
+        // Only now, because a word may have been thrown out while the lines were heard.
+        var fresh = memory
+        fresh.forgetLines()
+        fresh.learn(lines: results)
         memory = fresh
         save()
         share()

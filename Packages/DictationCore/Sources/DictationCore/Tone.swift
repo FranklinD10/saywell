@@ -67,8 +67,11 @@ public struct LastDictation: Sendable, Equatable {
     /// False when only the plain rules tidied them, because the speaker wanted another tone.
     public let isTidied: Bool
     public var typed: TypedText
+    /// The words in it that Saywell put right by itself.
+    public let swapped: [Mishearing]
 
-    public init(raw: String, clean: String, isTidied: Bool = true, typed: String) {
+    public init(raw: String, clean: String, isTidied: Bool = true, typed: String, swapped: [Mishearing] = []) {
+        self.swapped = swapped
         self.raw = raw
         self.clean = clean
         self.isTidied = isTidied

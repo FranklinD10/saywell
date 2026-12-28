@@ -121,10 +121,48 @@ import Testing
         #expect(far.state == .speaking)
     }
 
-    @Test func itNeverRunsForEver() {
+    /// A fan is no reading of the line, and doesn't keep the next one from being heard.
+    @Test func steadyNoiseIsNotALine() {
         var gate = SpeechGate()
-        feed(&gate, -20, 20)
+        feed(&gate, -60, 2)
+        feed(&gate, -32, 20)
+        #expect(gate.state == .waiting)
+        feed(&gate, -14, 1.5)
+        #expect(gate.state == .speaking)
+        feed(&gate, -32, 1.3)
         #expect(gate.state == .finished)
+    }
+
+    /// The noise starts together with the line.
+    @Test func aLineReadIntoNewNoise() {
+        var gate = SpeechGate()
+        feed(&gate, -60, 1)
+        feed(&gate, -16, 1.8)
+        feed(&gate, -34, 0.9)
+        #expect(gate.state == .speaking)
+        feed(&gate, -34, 1.5)
+        #expect(gate.state == .finished)
+    }
+
+    /// Read slowly, with short stops and a voice that goes up and down.
+    @Test func aSlowReader() {
+        var gate = SpeechGate()
+        feed(&gate, -58, 1)
+        for _ in 0..<9 {
+            for loudness in [-18.0, -24, -15, -29, -20, -33, -17] { feed(&gate, loudness, 0.1) }
+            feed(&gate, -55, 0.8)
+            #expect(gate.state == .speaking)
+        }
+        feed(&gate, -55, 0.5)
+        #expect(gate.state == .finished)
+    }
+
+    @Test func aRadioIsNotALine() {
+        var gate = SpeechGate()
+        for _ in 0..<30 { feed(&gate, -20, 0.6); feed(&gate, -50, 0.5) }
+        #expect(gate.state == .tooLong)
+        gate.reset()
+        #expect(gate.state == .waiting)
     }
 }
 

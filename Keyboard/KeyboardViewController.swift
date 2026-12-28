@@ -93,6 +93,8 @@ final class KeyboardViewController: UIInputViewController {
     private var inKeyboard: InKeyboardDictation?
     /// True from the mic tap until the text is typed, while the keyboard records by itself.
     private var recordingHere = false
+    /// Words recorded here that are not typed yet, for the app's history if the keyboard closes.
+    private var untyped: (raw: String, id: UUID, startedAt: Date)?
     private var lastSeenNote = Date.distantPast
     /// Set when recording inside the keyboard failed: for the rest of this keyboard session
     /// the mic goes through the app, as it did before.
@@ -258,9 +260,12 @@ final class KeyboardViewController: UIInputViewController {
             let heard = inKeyboard?.cancel() ?? ""
             cleaning?.cancel()
             cleaning = nil
-            if mode != .cleaning, !heard.isEmpty, let startedAt {
+            if let untyped {
+                save(raw: untyped.raw, id: untyped.id, startedAt: untyped.startedAt, result: nil)
+            } else if !heard.isEmpty, let startedAt {
                 save(raw: heard, id: UUID(), startedAt: startedAt, result: nil)
             }
+            untyped = nil
             recordingHere = false
             mode = .idle
         } else if mode == .recording || mode == .waitingToRecord || mode == .finishing {
@@ -280,6 +285,9 @@ final class KeyboardViewController: UIInputViewController {
             stopRecordingHere()
             return
         }
+        // A tone still being made is about the text before.
+        rewriting?.cancel()
+        rewriting = nil
         switch mode {
         case .recording:
             send(.stop)
@@ -335,6 +343,7 @@ final class KeyboardViewController: UIInputViewController {
             inKeyboard?.cancel()
             cleaning?.cancel()
             cleaning = nil
+            untyped = nil
             recordingHere = false
             mode = .idle
             return
@@ -548,6 +557,7 @@ final class KeyboardViewController: UIInputViewController {
         let heard = DictateLink.place.readVoice().correct(raw, sense: typing.sense)
         show(words: heard.text)
         step = .clean
+        untyped = recordedHereAt.map { (raw: heard.text, id: id, startedAt: $0) }
         mode = .cleaning
         cleaning = Task { await tidyAndType(heard, id: id, recordedHereAt: recordedHereAt) }
     }
@@ -583,8 +593,8 @@ final class KeyboardViewController: UIInputViewController {
         let gemini: (any Cleaner)? = Brain.geminiClient(note: note)
         let model = gemini ?? apple
         let result = await CleanupPipeline(
-            cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8), guardLevel: .strict,
-            doubts: doubts
+            cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8),
+            totalTimeout: { .seconds(4 + 4 * $0) }, guardLevel: .strict, doubts: doubts
         ).run(raw) { [weak self] partial in
             Task { @MainActor in
                 guard let self, self.mode == .cleaning, self.step == .clean else { return }
@@ -615,7 +625,6 @@ final class KeyboardViewController: UIInputViewController {
             case .done(let answer, let remark):
                 rewritten = answer
                 note = remark
-                isTidied = QuickTidy.isEnough(result.text)
             case .failed(let why):
                 note = "\(why) Your own words were typed."
             }
@@ -627,6 +636,8 @@ final class KeyboardViewController: UIInputViewController {
             raw = heard.best
             result = await quicklyTidied(raw)
         }
+        // The AI was only asked for the tone, so Clean may still have something to do.
+        if picked.style != nil, canRewrite { isTidied = QuickTidy.isEnough(result.text) }
         guard !Task.isCancelled, mode == .cleaning else { return }
         let text = rewritten ?? result.text
         // What the AI made of the unclear words counts as what was said.
@@ -638,12 +649,13 @@ final class KeyboardViewController: UIInputViewController {
         let seconds = Date.now.timeIntervalSince(started)
         MemoryLog.note(String(format: "typed tone=%@ by=%@ after=%.1fs%@", picked.rawValue, rewritten == nil ? cleaner ?? "-" : "ai", seconds, note == nil ? "" : " noted"))
         cleaning = nil
+        untyped = nil
         let typed = type(text)
-        last = LastDictation(raw: raw, clean: result.text, isTidied: isTidied, typed: typed)
+        let swapped = heard.swapped + (canRewrite ? [] : heard.likely)
+            + settled.map { Mishearing(heard: $0.heard, meant: $0.meant, isCertain: false) }
+        last = LastDictation(raw: raw, clean: result.text, isTidied: isTidied, typed: typed, swapped: swapped)
         setSwap(typed: typed, raw: raw, isSame: text == raw)
-        watch = CorrectionWatch(
-            typed: typed, heard: raw,
-            swapped: heard.swapped + settled.map { Mishearing(heard: $0.heard, meant: $0.meant, isCertain: false) })
+        watch = CorrectionWatch(typed: typed, heard: raw, swapped: swapped)
         let outcome = LinkResult(dictationID: id, run: result, cleanerName: cleaner, seconds: seconds)
         if let recordedHereAt {
             save(raw: raw, id: id, startedAt: recordedHereAt, result: outcome)
@@ -777,8 +789,12 @@ final class KeyboardViewController: UIInputViewController {
                 guard let result = await self?.tidied(dictation.raw).result else { return .failed("") }
                 return .done(result.text, note: nil)
             } apply: { [weak self] result in
-                self?.last = LastDictation(raw: dictation.raw, clean: result, typed: dictation.typed.text)
-                self?.change(to: result)
+                // It may have been sent meanwhile, and then there is nothing left to change.
+                guard let self, let current = self.last, current.raw == dictation.raw else { return }
+                var next = LastDictation(raw: current.raw, clean: result, typed: current.typed.text, swapped: current.swapped)
+                next.typed = current.typed
+                self.last = next
+                self.change(to: result)
             }
         }
     }
@@ -790,8 +806,9 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         let typed = replace(dictation.typed.text, with: text)
-        watch = CorrectionWatch(typed: typed, heard: dictation.raw, swapped: [])
-        last = LastDictation(raw: dictation.raw, clean: dictation.clean, isTidied: dictation.isTidied, typed: typed)
+        watch = CorrectionWatch(typed: typed, heard: dictation.raw, swapped: dictation.swapped)
+        last = LastDictation(
+            raw: dictation.raw, clean: dictation.clean, isTidied: dictation.isTidied, typed: typed, swapped: dictation.swapped)
         setSwap(typed: typed, raw: dictation.raw, isSame: text == dictation.raw)
         updateTyping()
     }
@@ -966,6 +983,8 @@ final class KeyboardViewController: UIInputViewController {
         last = nil
         runRewrite(selected, style: style, isTone: false) { [weak self] result in
             guard let self, self.textDocumentProxy.selectedText == selected else { return }
+            // What the AI changes is no correction by hand.
+            self.learnFromCorrections()
             // Typing over a selection replaces it.
             self.textDocumentProxy.insertText(result)
             self.setSwap(typed: result, raw: selected, isSame: false)
@@ -988,9 +1007,8 @@ final class KeyboardViewController: UIInputViewController {
         swappable = nil
         rewriting = Task { @MainActor [weak self] in
             let outcome = await work()
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             self.rewriting = nil
-            guard !Task.isCancelled else { return }
             switch outcome {
             case .done(let result, let note):
                 apply(result)

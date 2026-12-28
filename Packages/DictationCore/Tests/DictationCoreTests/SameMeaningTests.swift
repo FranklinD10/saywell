@@ -70,6 +70,9 @@ import Testing
         #expect(CleanupGuard.check(raw: "um i am not coming tonight sorry", cleaned: "I am coming tonight, sorry.") == .reject(.lostContent))
         #expect(CleanupGuard.check(raw: "i am actually not coming tonight", cleaned: "I am coming tonight.") == .reject(.lostContent))
         #expect(CleanupGuard.check(raw: "um i am not coming tonight sorry", cleaned: "I am not coming tonight, sorry.") == .accept)
-        #expect(CleanupGuard.check(raw: "lets meet at 5 sorry 6 at the usual place", cleaned: "Let's meet at 6 at the usual place.") == .accept)
+        #expect(CleanupGuard.check(raw: "let's meet at 5 sorry 6 at the usual place", cleaned: "Let's meet at 6 at the usual place.") == .accept)
+        #expect(CleanupGuard.check(raw: "actually there is no food in the house", cleaned: "There is food in the house.") == .reject(.lostContent))
+        #expect(CleanupGuard.check(raw: "actually i will not", cleaned: "I will.") == .reject(.lostContent))
+        #expect(CleanupGuard.check(raw: "meet me at the bank wait no at the office", cleaned: "Meet me at the office.") == .accept)
     }
 }

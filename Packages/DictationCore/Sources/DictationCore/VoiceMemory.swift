@@ -64,14 +64,22 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
     // MARK: Learning
 
     /// Notes what came out when `line` was read out.
-    public mutating func learn(line: String, heard: String) {
-        let match = WordMatch(meant: line, heard: heard)
-        let changes = match.changes.filter { SoundAlike.score($0.meant, $0.heard) >= 0.35 }
-        // Too different: the wrong line was read, or the recording failed.
-        let explained = match.marks.filter(\.isRight).count + changes.reduce(0) { $0 + $1.meant.split(separator: " ").count }
-        guard match.words > 0, Double(explained) >= 0.6 * Double(match.marks.count) else { return }
-        for change in changes { add(change, isCertain: true) }
-        cameOutRight(match.right, weight: 1)
+    public mutating func learn(line: String, heard: String) { learn(lines: [(line, heard)]) }
+
+    /// Notes what came out when these lines were read out. The mistakes of all lines come first, so
+    /// that a word also counts as right when it came out right before the line that got it wrong.
+    public mutating func learn(lines: [(line: String, heard: String)]) {
+        var right: [[String]] = []
+        for (line, heard) in lines {
+            let match = WordMatch(meant: line, heard: heard)
+            let changes = match.changes.filter { SoundAlike.score($0.meant, $0.heard) >= 0.35 }
+            // Too different: the wrong line was read, or the recording failed.
+            let explained = match.marks.filter(\.isRight).count + changes.reduce(0) { $0 + $1.meant.split(separator: " ").count }
+            guard match.words > 0, Double(explained) >= 0.6 * Double(match.marks.count) else { continue }
+            for change in changes { add(change, isCertain: true) }
+            right.append(match.right)
+        }
+        for words in right { cameOutRight(words, weight: 1) }
     }
 
     /// Notes what somebody changed in a message after it was typed. `heard` is what the transcriber
@@ -215,6 +223,8 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         public var best: String
         /// What was put right.
         public var swapped: [Mishearing] = []
+        /// What only `best` has put right.
+        public var likely: [Mishearing] = []
         /// What is left as it was heard, for an AI to decide with the whole sentence.
         public var doubts: [Doubt] = []
     }
@@ -252,7 +262,10 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
                     swaps.append((range, written, true))
                     result.swapped.append(best.one)
                 } else {
-                    if best.verdict == .doubt(isLikely: true) { swaps.append((range, written, false)) }
+                    if best.verdict == .doubt(isLikely: true) {
+                        swaps.append((range, written, false))
+                        result.likely.append(best.one)
+                    }
                     result.doubts.append(Doubt(heard: heard, meant: meant))
                 }
                 step = size

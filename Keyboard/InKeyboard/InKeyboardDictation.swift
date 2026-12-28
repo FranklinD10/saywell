@@ -43,12 +43,14 @@ final class InKeyboardDictation {
 
     /// Counts the recordings, to tell a late answer from one that is still wanted.
     private var number = 0
+    private var isWanted = false
 
     func start(dictionary: PersonalDictionary?) {
         correct = { dictionary?.apply(to: $0) ?? $0 }
         startedAt = nil
         speech = nil
         number += 1
+        isWanted = true
         capture.start()
         startTimeout = Task { [weak self] in
             try? await Task.sleep(for: Self.startLimit)
@@ -62,6 +64,7 @@ final class InKeyboardDictation {
     func stop() async -> String {
         startTimeout?.cancel()
         let mine = number
+        isWanted = false
         await capture.stop()
         // The user may have called this one off by now and started the next.
         guard mine == number, let speech else { return "" }
@@ -74,6 +77,7 @@ final class InKeyboardDictation {
     @discardableResult
     func cancel() -> String {
         startTimeout?.cancel()
+        isWanted = false
         let heard = text
         speech?.cancel()
         speech = nil
@@ -84,6 +88,8 @@ final class InKeyboardDictation {
     private func handle(_ event: WebCapture.Event) {
         switch event {
         case .started(let sampleRate, let microphone):
+            // It can arrive just after the user called the recording off.
+            guard isWanted else { return }
             startTimeout?.cancel()
             startedAt = .now
             speech = LiveSpeech(sampleRate: sampleRate) { [weak self] heard in

@@ -86,13 +86,32 @@ public enum CleanupGuard {
             }
             if kept < floor { return .reject(.lostContent) }
 
-            // A self-correction may lose its own "no" ("at five, no, six"), but never a "not".
-            func denials(_ text: String) -> Int {
-                TextStats.words(text).filter { TextStats.negations.contains($0) && !(corrected && $0 == "no") }.count
+            let (before, after) = (denied(raw, isCorrected: corrected), denied(cleaned, isCorrected: corrected))
+            if after.count < before.count {
+                // "Not on Tuesday, actually on Thursday" may lose its "not" together with the
+                // Tuesday. "I'm actually not coming" may not become "I'm coming".
+                let left = TextStats.contentWords(cleaned)
+                guard corrected, before.allSatisfy({ after.contains($0) || (!$0.isEmpty && !left.contains($0)) })
+                else { return .reject(.lostContent) }
             }
-            if denials(cleaned) < denials(raw) { return .reject(.lostContent) }
         }
         return .accept
+    }
+
+    /// The word each "not" belongs to, or "" when nothing follows it. In a message that corrects
+    /// itself, the "no" of the correction ("at five, actually no, six") denies nothing.
+    private static func denied(_ text: String, isCorrected: Bool) -> [String] {
+        let words = TextStats.words(text)
+        func isSmall(_ word: String) -> Bool { TextStats.stopwords.contains(word) || TextStats.fillers.contains(word) }
+        return words.indices.compactMap { index in
+            guard TextStats.negations.contains(words[index]) else { return nil }
+            let next = words[(index + 1)...].first
+            if isCorrected, words[index] == "no" {
+                let isTakingBack = index > 0 && ["actually", "sorry", "wait", "mean", "rather"].contains(words[index - 1])
+                if isTakingBack || next.map({ isSmall($0) || $0.contains(where: \.isNumber) }) ?? true { return nil }
+            }
+            return words[(index + 1)...].first { !isSmall($0) } ?? ""
+        }
     }
 
     /// Share of the raw content words (counted with repeats) that survive in the cleaned text.

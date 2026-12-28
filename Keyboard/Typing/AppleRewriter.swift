@@ -42,11 +42,9 @@ enum Rewriter {
         #if DEBUG
             if Scripted.isOn { return }
         #endif
-        if let gemini = Brain.geminiClient() {
-            gemini.connect()
-        } else {
-            ReadySession.prepare(tone.style.map(Rewrite.instructions) ?? AppleCleaner.instructions)
-        }
+        Brain.geminiClient()?.connect()
+        // Also behind Gemini, for when the internet is slow.
+        if AppleRewriter.isAvailable { ReadySession.prepare(tone.style.map(Rewrite.instructions) ?? AppleCleaner.instructions) }
     }
 
     /// `isTone` is true when the speaker picked a tone for a dictation: text that already reads
@@ -55,6 +53,8 @@ enum Rewriter {
     static func rewrite(
         _ text: String, style: Rewrite.Style, isTone: Bool, doubts: [VoiceMemory.Doubt] = []
     ) async -> Outcome {
+        // One or two words don't get any shorter.
+        if style == .shorter, isTone, TextStats.words(text).count <= 2 { return .done(text, note: nil) }
         let hint = VoiceMemory.note(for: doubts)
         func fit(_ answer: String) -> String? {
             let text = VoiceMemory.settled(text, doubts: doubts, by: answer)
@@ -70,7 +70,8 @@ enum Rewriter {
         var note: String?
         if let gemini = Brain.geminiClient(note: hint) {
             do {
-                let answer = try await limited { try await gemini.rewrite(text, style: style) }
+                let limit: Duration = AppleRewriter.isAvailable ? .seconds(5) : timeLimit
+                let answer = try await limited(to: limit) { try await gemini.rewrite(text, style: style) }
                 if let result = fit(answer) { return .done(result, note: nil) }
                 note = "Gemini's answer didn't fit."
             } catch {
@@ -78,7 +79,7 @@ enum Rewriter {
             }
         }
         if !Task.isCancelled, AppleRewriter.isAvailable,
-            let answer = try? await limited({ try await AppleRewriter.answer(to: text, note: hint, style: style) }),
+            let answer = try? await limited(to: note == nil ? timeLimit : .seconds(5), { try await AppleRewriter.answer(to: text, note: hint, style: style) }),
             let result = fit(answer)
         {
             return .done(result, note: note.map { $0 + " Used Apple's AI instead." })
@@ -86,11 +87,11 @@ enum Rewriter {
         return .failed(note ?? "The AI couldn't change that.")
     }
 
-    private static func limited(_ work: @escaping @Sendable () async throws -> String) async throws -> String {
+    private static func limited(to limit: Duration, _ work: @escaping @Sendable () async throws -> String) async throws -> String {
         try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask { try await work() }
             group.addTask {
-                try await Task.sleep(for: timeLimit)
+                try await Task.sleep(for: limit)
                 throw CleanerError.timedOut
             }
             defer { group.cancelAll() }
