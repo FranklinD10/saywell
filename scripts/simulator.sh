@@ -59,19 +59,6 @@ done
 xcrun simctl shutdown "$udid"
 xcrun simctl bootstatus "$udid" -b | tail -1
 
-# What the keyboard's main thread is doing, every few seconds: the only way to see why it froze.
-mkdir -p stacks
-(
-  while sleep 3; do
-    pid=$(pgrep -x SaywellKeyboard | tail -1 || true)
-    [ -n "$pid" ] || continue
-    sample "$pid" 1 250 -mayDie -file stacks/now.txt > /dev/null 2>&1 || continue
-    awk '/^ +[0-9]+ Thread_/ { n++ } /^Total number in stack/ { exit } n == 1' stacks/now.txt \
-      > "stacks/$(date +%H-%M-%S).txt"
-  done
-) &
-watcher=$!
-
 light=() dark=() look=light
 for name in "$@"; do
   if [ "$name" = --dark ]; then look=dark; continue; fi
@@ -88,9 +75,13 @@ try() {
 }
 try light ${light[@]+"${light[@]}"}
 if [ -n "${dark[*]-}" ]; then try dark "${dark[@]}"; fi
-kill "$watcher" 2> /dev/null || true
-rm -f stacks/now.txt
 grep -E "error:|Test Case.*(passed|failed)|TEST (SUCCEEDED|FAILED)" test.log | sort -u | cut -c1-300 || true
+
+# The keyboard and the app write down when they stand still, and where.
+shared=$(xcrun simctl get_app_container "$udid" io.github.franklind10.saywell groups | awk '{ print $2; exit }')
+cat "$shared"/Library/Caches/stalls-*.log 2> /dev/null | xcrun swift-demangle --simplified > stalls.log || true
+say "Stood still: $(grep -c "free after" stalls.log || true) times"
+grep -E "^2" stalls.log | tail -20 || true
 
 say "Collecting pictures"
 mkdir -p pictures

@@ -134,6 +134,9 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if DEBUG
+            StallWatch.start()
+        #endif
         buildLayout()
         typing.load(from: self, dictionary: link?.readDictionary())
         render()

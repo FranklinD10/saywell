@@ -78,7 +78,7 @@ jobs:
           name: pictures-${{ matrix.part }}
           path: |
             pictures
-            stacks
+            stalls.log
             build.log
             test.log
             keyboard.log
@@ -101,7 +101,7 @@ jobs:
           name: pictures-only
           path: |
             pictures
-            stacks
+            stalls.log
             build.log
             test.log
             keyboard.log

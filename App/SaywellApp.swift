@@ -2,6 +2,10 @@ import SwiftUI
 
 @main
 struct SaywellApp: App {
+    #if DEBUG
+        init() { StallWatch.start() }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
