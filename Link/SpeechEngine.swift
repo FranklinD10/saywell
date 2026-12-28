@@ -64,18 +64,22 @@ enum SpeechEngine: Hashable, Sendable {
         if SpeechTranscriber.isAvailable {
             let locales = await SpeechTranscriber.supportedLocales
             engines.append(standard)
-            engines += englishes.filter { has($0, in: locales) }.map { .apple($0, isQuick: false) }
+            engines += englishes.filter { has($0, in: locales) }.map { SpeechEngine.apple($0, isQuick: false) }
         }
         let locales = await DictationTranscriber.supportedLocales
-        engines += englishes.filter { has($0, in: locales) }.map { .accent($0) }
+        engines += englishes.filter { has($0, in: locales) }.map { SpeechEngine.accent($0) }
         return engines
     }
 
     /// Whether the device already holds what this engine needs.
     func isReady() async -> Bool {
-        let (english, installed) = switch self {
-        case .apple(let english, _): (english, SpeechTranscriber.isAvailable ? await SpeechTranscriber.installedLocales : [])
-        case .accent(let english): (english, await DictationTranscriber.installedLocales)
+        let installed: [Locale]
+        switch self {
+        case .apple:
+            guard SpeechTranscriber.isAvailable else { return false }
+            installed = await SpeechTranscriber.installedLocales
+        case .accent:
+            installed = await DictationTranscriber.installedLocales
         }
         return installed.contains { $0.identifier(.bcp47) == english }
     }

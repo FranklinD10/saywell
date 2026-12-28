@@ -34,7 +34,8 @@ final class LiveSpeech {
             // The app installed the model of the engine that was picked. Without it, the engine
             // Saywell starts out with does the work: a download could take minutes.
             let picked = SpeechEngine.current
-            let engine = await picked.isReady() ? picked : .standard
+            let isReady = picked == .standard ? true : await picked.isReady()
+            let engine = isReady ? picked : .standard
             let listener = try await engine.ready(isLive: true)
             guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module]),
                 let inputFormat
@@ -51,7 +52,7 @@ final class LiveSpeech {
             }
             results = Task { [weak self] in
                 do {
-                    try await listener.listen { text, isFinal in await self?.heard(text, isFinal: isFinal) }
+                    try await listener.listen { [weak self] text, isFinal in await self?.heard(text, isFinal: isFinal) }
                 } catch {
                     // Cut short by cancel(): what was heard so far stands.
                 }

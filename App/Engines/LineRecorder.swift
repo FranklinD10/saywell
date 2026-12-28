@@ -84,7 +84,7 @@ final class LineRecorder: @unchecked Sendable {
         hold()
         guard isOpen else { return }
         isOpen = false
-        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()

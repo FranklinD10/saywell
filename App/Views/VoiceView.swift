@@ -205,6 +205,7 @@ private struct EngineRow: View {
             HStack(spacing: 12) {
                 Image(systemName: isInUse ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(isInUse ? Theme.accentText : Theme.secondary)
+                    .accessibilityHidden(true)
                 Text(engine.title).foregroundStyle(Theme.text)
                 Spacer(minLength: 12)
                 Text(score.mistakes == 0 ? "No mistakes" : (score.mistakes == 1 ? "1 mistake" : "\(score.mistakes) mistakes"))

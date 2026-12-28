@@ -160,7 +160,10 @@ import Testing
         memory.learn(typed: "Meet me at the bridge", now: "Meet me at the bridges")
         #expect(memory.learned.map(\.id) == ["bridge > bridges"])
         memory.learn(typed: typed, now: "Good evening, I am unable to attend the meeting toni")
+        memory.learn(typed: "We asked him", now: "We aske him", isWord: { $0 != "aske" })
         #expect(memory.learned.count == 1)
+        memory.learn(typed: "We asked him", now: "We ask him", isWord: { $0 != "aske" })
+        #expect(memory.learned.count == 2)
     }
 
     /// The app learned the pair and the keyboard sees it fail, each in a file of its own.

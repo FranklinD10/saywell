@@ -488,7 +488,8 @@ final class KeyboardViewController: UIInputViewController {
         watch = nil
         let place = DictateLink.place
         var mine = place.readVoice(.keyboard)
-        if done.teach(&mine, known: place.readVoice(.app).mishearings) { try? place.writeVoice(mine, .keyboard) }
+        let didLearn = done.teach(&mine, known: place.readVoice(.app).mishearings, isWord: typing.sense.isWord)
+        if didLearn { try? place.writeVoice(mine, .keyboard) }
     }
 
     /// Notes how the last dictation looks in its box now.

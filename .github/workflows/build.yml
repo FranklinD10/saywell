@@ -4,6 +4,10 @@ on:
     # A branch named logic/... only runs the quick tests, unless the run is started by hand.
     branches: [main, "logic/**"]
   workflow_dispatch:
+    inputs:
+      quick:
+        description: Only see whether it builds
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -43,7 +47,7 @@ jobs:
           path: Saywell.ipa
   keyboard:
     name: Try the keyboard on an iPad simulator (${{ matrix.part }})
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && !inputs.quick)
     # Simulators hang on the Xcode 27 Macs for now, so this uses the steadier ones.
     runs-on: macos-26
     timeout-minutes: 25

@@ -37,10 +37,10 @@ public struct CorrectionWatch: Sendable {
     }
 
     /// Notes what was changed. False when the message was left as it was typed, or can't be read.
-    public func teach(_ memory: inout VoiceMemory, known: [Mishearing] = []) -> Bool {
+    public func teach(_ memory: inout VoiceMemory, known: [Mishearing] = [], isWord: (String) -> Bool = { _ in true }) -> Bool {
         guard let latest else { return false }
         let before = memory
-        memory.learn(typed: typed, heard: heard, now: latest, swapped: swapped, known: known)
+        memory.learn(typed: typed, heard: heard, now: latest, swapped: swapped, known: known, isWord: isWord)
         return memory != before
     }
 }

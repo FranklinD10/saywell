@@ -46,7 +46,7 @@ final class LineReader: Identifiable {
         recorder.onLost = { [weak self] in Task { @MainActor in self?.pause() } }
     }
 
-    var line: ReadingLine { set.lines[min(index, set.lines.count - 1)] }
+    var line: ReadingLine { self.set.lines[min(index, self.set.lines.count - 1)] }
 
     var isReading: Bool {
         switch phase {

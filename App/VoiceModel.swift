@@ -97,8 +97,8 @@ final class VoiceModel {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
-            var folder = folder
-            try? folder.setResourceValues(values)
+            var place = folder
+            try? place.setResourceValues(values)
             try WaveFile.data(samples: samples, sampleRate: LineRecorder.sampleRate).write(to: file, options: .atomic)
         } catch {
             return

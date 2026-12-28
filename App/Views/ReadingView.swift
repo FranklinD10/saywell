@@ -98,7 +98,7 @@ struct ReadingView: View {
         for (index, mark) in marks.enumerated() {
             var word = AttributedString(mark.word)
             word.foregroundColor = mark.isRight ? Theme.secondary : .red
-            if !mark.isRight { word.underlineStyle = .single }
+            if !mark.isRight { word.underlineStyle = Text.LineStyle.single }
             text += word
             if index + 1 < marks.count { text += AttributedString(" ") }
         }
@@ -180,7 +180,7 @@ struct ReadingView: View {
         }
     }
 
-    private func control(_ symbol: String, _ label: String, isMain: Bool = false, action: @escaping () -> Void) -> some View {
+    private func control(_ symbol: String, _ label: String, isMain: Bool = false, action: @escaping @MainActor () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: symbol)
@@ -195,7 +195,7 @@ struct ReadingView: View {
         .accessibilityLabel(label)
     }
 
-    private func wide(_ label: String, isMain: Bool, action: @escaping () -> Void) -> some View {
+    private func wide(_ label: String, isMain: Bool, action: @escaping @MainActor () -> Void) -> some View {
         Button(action: action) {
             Text(label)
                 .font(.headline)

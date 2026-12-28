@@ -80,7 +80,8 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
     /// `known` is all that was learned, here and in the app, so that a pair the app knows about can
     /// lose its good name here.
     public mutating func learn(
-        typed: String, heard: String? = nil, now: String, swapped: [Mishearing] = [], known: [Mishearing] = []
+        typed: String, heard: String? = nil, now: String, swapped: [Mishearing] = [], known: [Mishearing] = [],
+        isWord: (String) -> Bool = { _ in true }
     ) {
         let spoken = " " + TextStats.words(heard ?? typed).joined(separator: " ") + " "
         let inside = WordMatch(meant: typed, heard: now, isInside: true)
@@ -92,7 +93,9 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
             if let mine = swapped.first(where: { Mishearing.plain($0.meant) == Mishearing.plain(was) && $0.heard == Mishearing.plain(now) }) {
                 // Put back what was heard: this swap was wrong.
                 addRight(2, to: mine)
-            } else if spoken.contains(" " + TextStats.words(was).joined(separator: " ") + " "), Self.isMishearing(was, now) {
+            } else if spoken.contains(" " + TextStats.words(was).joined(separator: " ") + " "), Self.isMishearing(was, now),
+                !Self.isHalfDeleted(was, now, isWord: isWord)
+            {
                 add(.init(meant: now, heard: was), isCertain: false)
             }
         }
@@ -180,6 +183,12 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "yesterday", "tonight",
         "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december",
     ]
+
+    /// Somebody stopped, or left, in the middle of deleting a word: "tonight" became "toni".
+    private static func isHalfDeleted(_ was: String, _ now: String, isWord: (String) -> Bool) -> Bool {
+        let (was, now) = (Mishearing.plain(was), Mishearing.plain(now))
+        return was != now && was.hasPrefix(now) && (was.count - now.count > 2 || !isWord(now))
+    }
 
     /// A changed word that sounds like the first one was probably misheard. A different number,
     /// day or little word was a change of mind.
