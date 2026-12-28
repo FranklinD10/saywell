@@ -31,7 +31,7 @@ final class KeyboardViewController: UIInputViewController {
     /// The id of the start command this keyboard last sent. Only states answering it count.
     private var turn: UUID?
     private var link: KeyboardLink? { DictateLink.link }
-    /// The shared folder needs Full Access on a phone. The simulator does not enforce that and
+    /// The shared folder and the clipboard need Full Access on a phone. The simulator does not enforce that and
     /// offers no way to grant it from outside, so there the check is skipped.
     private var canReachApp: Bool {
         #if targetEnvironment(simulator)
@@ -1322,10 +1322,6 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Copies what is selected, or else the whole message. Nothing has to be selected first.
     private func copyText() {
-        guard hasFullAccess else {
-            mode = .notice(Self.needsAccess)
-            return
-        }
         let text: String? = if writesHere, !box.isEmpty {
             box.selected.isEmpty || box.selectedBlank != nil ? box.text : box.selected
         } else if let selected = app.selectedText {
@@ -1343,6 +1339,10 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         keep(words)
+        guard canReachApp else {
+            flash("Copied for this keyboard. For other apps, turn on Allow Full Access.")
+            return
+        }
         Task { [weak self] in
             let count = await SystemClipboard.write(words)
             self?.clipboardCount = count
@@ -1351,14 +1351,16 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func pasteText() {
-        guard hasFullAccess else {
-            mode = .notice(Self.needsAccess)
-            return
-        }
         Task { [weak self] in
             await self?.lookAtTheClipboard(isAsked: true)
             guard let self else { return }
-            if let text = self.clips.newest?.text { self.paste(text) } else { self.flash("There is nothing to paste yet.") }
+            if let text = self.clips.newest?.text {
+                self.paste(text)
+            } else if self.canReachApp {
+                self.flash("There is nothing to paste yet.")
+            } else {
+                self.mode = .notice(Self.needsAccess)
+            }
         }
     }
 
@@ -1375,7 +1377,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Adds what was copied in another app. iOS may ask the user about that first, so the keyboard
     /// only does it by itself once iOS has shown that it doesn't.
     private func lookAtTheClipboard(isAsked: Bool = false) async {
-        guard hasFullAccess, isAsked || readsFreely, !isReadingClipboard else { return }
+        guard canReachApp, isAsked || readsFreely, !isReadingClipboard else { return }
         isReadingClipboard = true
         defer { isReadingClipboard = false }
         let count = await SystemClipboard.count()
@@ -1427,10 +1429,6 @@ final class KeyboardViewController: UIInputViewController {
         if panel == .macros { macros = MacroShelf.read() }
         openPanel = openPanel == panel ? nil : panel
         guard openPanel == .clips else { return }
-        guard hasFullAccess else {
-            mode = .notice(Self.needsAccess)
-            return
-        }
         Task { [weak self] in await self?.lookAtTheClipboard(isAsked: true) }
     }
 
@@ -1494,7 +1492,7 @@ final class KeyboardViewController: UIInputViewController {
             let shown = clips.shown
             cards.content = .init(
                 title: "Clipboard", cards: shown.map { .init(id: $0.id, text: $0.text, isPinned: $0.isPinned) },
-                empty: "What you copy is kept here, on this iPad only.",
+                empty: canReachApp ? "What you copy is kept here, on this iPad only." : Self.needsAccess,
                 action: shown.allSatisfy(\.isPinned) ? nil : (asksToClear ? "Delete all?" : "Clear"), canChange: true)
         case .macros:
             let groups = macros.groups

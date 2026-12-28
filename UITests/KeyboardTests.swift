@@ -197,7 +197,7 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(app.buttons["Redo"].waitForExistence(timeout: 10), "The dictation didn't open")
         picture("page-4-dictation")
         app.buttons["Settings"].firstMatch.tap()
-        XCTAssertTrue(app.switches["Record from the app"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.switches["In games"].waitForExistence(timeout: 10), "Settings didn't open")
         picture("page-5-settings")
         open("Macros", in: app, showing: app.buttons["New macro"])
         app.buttons["New macro"].tap()
