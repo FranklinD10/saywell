@@ -188,3 +188,13 @@ import Testing
         #expect(WordMatch(meant: "Turn on the Wi-Fi.", heard: "Turn on the wifi.").mistakes == 0)
     }
 }
+
+@Suite struct WaveFileTests {
+    @Test func theHeaderIsRight() {
+        let data = WaveFile.data(samples: [0, 1, -1], sampleRate: 16_000)
+        #expect(data.count == 50)
+        #expect(String(decoding: data[0..<4], as: UTF8.self) == "RIFF")
+        #expect(data[24..<28].elementsEqual([0x80, 0x3E, 0, 0]))
+        #expect(data[44..<50].elementsEqual([0, 0, 1, 0, 0xFF, 0xFF]))
+    }
+}

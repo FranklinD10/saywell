@@ -151,6 +151,17 @@ import Testing
         #expect(memory.correct("Keep the former plan.", sense: sense).text == "Keep the former plan.")
     }
 
+    /// The app learned the pair and the keyboard sees it fail, each in a file of its own.
+    @Test func theKeyboardCanOverruleTheApp() {
+        let app = taught("Make it formal.", "Make it former.")
+        let first = app.correct("Keep the former plan.", sense: sense)
+        var keyboard = VoiceMemory()
+        keyboard.learn(typed: first.text, now: "Keep the former plan.", swapped: first.swapped, known: app.mishearings)
+        #expect(keyboard.learned.isEmpty)
+        #expect(app.merged(with: keyboard).correct("Keep the former plan.", sense: sense).text == "Keep the former plan.")
+        #expect(app.merged(with: keyboard).learned.count == 1)
+    }
+
     @Test func forgettingLasts() {
         var memory = taught("Make it formal.", "Make it former.")
         memory.forget(memory.mishearings[0])

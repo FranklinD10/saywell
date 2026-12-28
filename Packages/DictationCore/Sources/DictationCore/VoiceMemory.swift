@@ -77,7 +77,11 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
     /// Notes what somebody changed in a message after it was typed. `heard` is what the transcriber
     /// made of it: a word an AI brought in says nothing about the speaker. `swapped` are the words
     /// that this memory had put in itself.
-    public mutating func learn(typed: String, heard: String? = nil, now: String, swapped: [Mishearing] = []) {
+    /// `known` is all that was learned, here and in the app, so that a pair the app knows about can
+    /// lose its good name here.
+    public mutating func learn(
+        typed: String, heard: String? = nil, now: String, swapped: [Mishearing] = [], known: [Mishearing] = []
+    ) {
         let spoken = " " + TextStats.words(heard ?? typed).joined(separator: " ") + " "
         let inside = WordMatch(meant: typed, heard: now, isInside: true)
         // Mostly rewritten or gone: that says nothing about how it was heard.
@@ -87,13 +91,13 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
             let (was, now) = (change.meant, change.heard)
             if let mine = swapped.first(where: { Mishearing.plain($0.meant) == Mishearing.plain(was) && $0.heard == Mishearing.plain(now) }) {
                 // Put back what was heard: this swap was wrong.
-                update(mine.id) { $0.right += 2 }
+                addRight(2, to: mine)
             } else if spoken.contains(" " + TextStats.words(was).joined(separator: " ") + " "), Self.isMishearing(was, now) {
                 add(.init(meant: now, heard: was), isCertain: false)
             }
         }
         // What was left alone was probably right.
-        cameOutRight(inside.right, weight: 0.2)
+        cameOutRight(inside.right, weight: 0.2, others: known)
     }
 
     private mutating func add(_ change: WordMatch.Change, isCertain: Bool) {
@@ -112,14 +116,23 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         }
     }
 
-    private mutating func cameOutRight(_ words: [String], weight: Double) {
+    private mutating func cameOutRight(_ words: [String], weight: Double, others: [Mishearing] = []) {
         let text = " " + words.map(Mishearing.plain).joined(separator: " ") + " "
-        for index in mishearings.indices where text.contains(" \(mishearings[index].heard) ") { mishearings[index].right += weight }
+        var seen: Set<String> = []
+        for one in mishearings + others where text.contains(" \(one.heard) ") && seen.insert(one.id).inserted { addRight(weight, to: one) }
     }
 
-    private mutating func update(_ id: String, _ change: (inout Mishearing) -> Void) {
-        if let index = mishearings.firstIndex(where: { $0.id == id }) { change(&mishearings[index]) }
+    /// Counts against a pair. One that only the app knows about gets a line of its own here.
+    private mutating func addRight(_ weight: Double, to one: Mishearing) {
+        if let index = mishearings.firstIndex(where: { $0.id == one.id }) {
+            mishearings[index].right += weight
+        } else {
+            mishearings.append(Mishearing(heard: one.heard, meant: one.meant, times: 0, right: weight, isCertain: false))
+        }
     }
+
+    /// The pairs that were really seen, the most frequent first.
+    public var learned: [Mishearing] { mishearings.filter { $0.times > 0 }.sorted { ($0.times, $1.heard) > ($1.times, $0.heard) } }
 
     public mutating func forget(_ one: Mishearing) {
         mishearings.removeAll { $0.id == one.id }
@@ -174,7 +187,7 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         let (first, second) = (TextStats.words(was), TextStats.words(now))
         guard !first.isEmpty, !second.isEmpty, first != second else { return Mishearing.plain(was) == now.lowercased() && was != now }
         if notMisheard.isSuperset(of: first) && notMisheard.isSuperset(of: second) { return false }
-        if isTooCommon(was) || isTooCommon(now) { return false }
+        if isTooCommon(was) || (isTooCommon(now) && !isNumber(now)) { return false }
         return SoundAlike.score(was, now) >= 0.7
     }
 
@@ -204,7 +217,8 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         let words = Self.words(in: text)
         var result = Corrected(text: text, best: text)
         var swaps: [(range: Range<String.Index>, with: String, isSure: Bool)] = []
-        let known = Dictionary(grouping: mishearings.filter { $0.isCertain || $0.times >= 2 || !sense.isWord($0.heard) }, by: \.heard)
+        let known = Dictionary(
+            grouping: mishearings.filter { $0.times > 0 && ($0.isCertain || $0.times >= 2 || !sense.isWord($0.heard)) }, by: \.heard)
         guard !known.isEmpty else { return result }
         // Several words first, so "start load" goes before "load".
         let sizes = Set(known.keys.map { $0.split(separator: " ").count }).sorted(by: >)
@@ -276,11 +290,15 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
     /// `text` with the words in doubt the way an AI's `answer` has them, so that the answer can be
     /// checked against what was really said.
     public static func settled(_ text: String, doubts: [Doubt], by answer: String) -> String {
-        func has(_ part: String) -> Bool {
-            (" " + TextStats.words(answer).joined(separator: " ") + " ").contains(" " + TextStats.words(part).joined(separator: " ") + " ")
-        }
-        let chosen = doubts.filter { has($0.meant) && !has($0.heard) }.map { DictionaryEntry(term: $0.meant, heardAs: [$0.heard]) }
+        let chosen = chosen(doubts, by: answer).map { DictionaryEntry(term: $0.meant, heardAs: [$0.heard]) }
         return chosen.isEmpty ? text : PersonalDictionary(entries: chosen).apply(to: text)
+    }
+
+    /// The doubts an AI's `answer` settled in favour of the other word.
+    public static func chosen(_ doubts: [Doubt], by answer: String) -> [Doubt] {
+        let answer = " " + TextStats.words(answer).joined(separator: " ") + " "
+        func has(_ part: String) -> Bool { answer.contains(" " + TextStats.words(part).joined(separator: " ") + " ") }
+        return doubts.filter { has($0.meant) && !has($0.heard) }
     }
 
     private struct Word {
