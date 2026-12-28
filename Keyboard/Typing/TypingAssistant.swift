@@ -248,9 +248,9 @@ final class TypingAssistant {
         names.filter { $0.hasPrefix(lower) && $0 != lower }.sorted().prefix(2)
             .map { $0.prefix(1).uppercased() + $0.dropFirst() }.forEach(add)
         english?.completions(of: word, after: previous, limit: 3).map(shaped).forEach(add)
-        // Apple's spell checker is slow at these, so it is only asked while there is room.
-        if others.count < 3, !checker.isWord(word) { checker.guesses(for: word).map(shaped).forEach(add) }
-        if others.count < 3 { checker.completions(for: word).map(shaped).forEach(add) }
+        // Apple's spell checker is slow at these, so it is only asked when nothing else is known.
+        if others.isEmpty, !checker.isWord(word) { checker.guesses(for: word).map(shaped).forEach(add) }
+        if others.isEmpty { checker.completions(for: word).map(shaped).forEach(add) }
         return Suggestions(others: others)
     }
 }

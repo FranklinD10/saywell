@@ -479,7 +479,10 @@ final class KeyboardTests: XCTestCase {
     /// Opens a page from Settings. A busy simulator can lose a tap, so it gets a second try.
     private func open(_ row: String, in app: XCUIApplication, showing page: XCUIElement) {
         let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
-        for _ in 0..<3 where !found.waitForExistence(timeout: 5) { app.collectionViews.firstMatch.swipeUp() }
+        for _ in 0..<3 where !found.waitForExistence(timeout: 5) {
+            // The rows are on the left, and the page that is open on the right.
+            (app.collectionViews.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX } ?? app.collectionViews.firstMatch).swipeUp()
+        }
         XCTAssertTrue(found.waitForExistence(timeout: 5), "No row called \(row)")
         for _ in 0..<2 {
             found.tap()
