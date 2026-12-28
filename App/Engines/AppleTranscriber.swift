@@ -287,6 +287,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
     // MARK: File
 
     func transcribe(fileAt url: URL) async throws -> String {
+        if SpeechEngine.current == .cohere, let text = try? await OpenSpeech.transcribe(fileAt: url), !text.isEmpty { return text }
         guard SpeechTranscriber.isAvailable else { throw TranscriberError.speechUnsupported }
         return try await Self.transcribe(fileAt: url, with: SpeechEngine.current.ready(isLive: false))
     }

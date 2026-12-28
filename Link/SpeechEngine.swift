@@ -10,6 +10,9 @@ enum SpeechEngine: Hashable, Sendable {
     case apple(String, isQuick: Bool)
     /// The engine behind Apple's own dictation, told to expect a strong accent.
     case accent(String)
+    /// Cohere's open engine, once the app has downloaded it. Apple's quick one shows the words
+    /// meanwhile.
+    case cohere
 
     static let standard = SpeechEngine.apple("en-US", isQuick: true)
 
@@ -23,6 +26,7 @@ enum SpeechEngine: Hashable, Sendable {
         switch self {
         case .apple(let english, let isQuick): isQuick ? "quick:\(english)" : "apple:\(english)"
         case .accent(let english): "accent:\(english)"
+        case .cohere: "open:cohere-nano"
         }
     }
 
@@ -33,6 +37,7 @@ enum SpeechEngine: Hashable, Sendable {
         case "quick": self = .apple(parts[1], isQuick: true)
         case "apple": self = .apple(parts[1], isQuick: false)
         case "accent": self = .accent(parts[1])
+        case "open": self = .cohere
         default: return nil
         }
     }
@@ -41,6 +46,7 @@ enum SpeechEngine: Hashable, Sendable {
         switch self {
         case .apple(let english, let isQuick): "Apple, " + (isQuick ? "quick " : "") + Self.name(of: english)
         case .accent(let english): "Apple for strong accents, " + Self.name(of: english)
+        case .cohere: "Cohere"
         }
     }
 
@@ -68,6 +74,7 @@ enum SpeechEngine: Hashable, Sendable {
         }
         let locales = await DictationTranscriber.supportedLocales
         engines += englishes.filter { has($0, in: locales) }.map { SpeechEngine.accent($0) }
+        if OpenSpeech.isInstalled { engines.append(.cohere) }
         return engines
     }
 
@@ -80,6 +87,8 @@ enum SpeechEngine: Hashable, Sendable {
             installed = await SpeechTranscriber.installedLocales
         case .accent:
             installed = await DictationTranscriber.installedLocales
+        case .cohere:
+            return OpenSpeech.isInstalled
         }
         return installed.contains { $0.identifier(.bcp47) == english }
     }
@@ -91,7 +100,8 @@ enum SpeechEngine: Hashable, Sendable {
         let listen: @Sendable (_ report: @escaping @Sendable (String, Bool) async -> Void) async throws -> Void
     }
 
-    /// `isLive` gives words while they are spoken. A new one is needed for every recording.
+    /// `isLive` gives words while they are spoken. A new one is needed for every recording. The
+    /// open engine is none of Apple's parts, so its place is taken by the one Saywell starts out with.
     func listener(isLive: Bool) -> Listener {
         switch self {
         case .apple(let english, let isQuick):
@@ -110,6 +120,8 @@ enum SpeechEngine: Hashable, Sendable {
             return Listener(module: transcriber) { report in
                 for try await result in transcriber.results { await report(String(result.text.characters), result.isFinal) }
             }
+        case .cohere:
+            return Self.standard.listener(isLive: isLive)
         }
     }
 
@@ -139,6 +151,7 @@ enum SpeechEngine: Hashable, Sendable {
     private var english: String {
         switch self {
         case .apple(let english, _), .accent(let english): english
+        case .cohere: "en-US"
         }
     }
 

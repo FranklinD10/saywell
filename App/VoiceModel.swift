@@ -127,6 +127,7 @@ final class VoiceModel {
     }
 
     static let realEars: Ears = { file, engine, _ in
+        if engine == .cohere { return try await OpenSpeech.transcribe(fileAt: file) }
         let listener = engine.listener(isLive: false)
         try await SpeechEngine.install(listener)
         return try await AppleTranscriber.transcribe(fileAt: file, with: listener)
@@ -181,7 +182,12 @@ final class VoiceModel {
     }
 
     private func prepare(_ engine: SpeechEngine) async {
-        guard !isScripted, await !engine.isReady() else { return }
+        guard !isScripted else { return }
+        if engine == .cohere {
+            _ = try? await withTimeLimit(.seconds(120)) { try await OpenSpeech.getReady() }
+            return
+        }
+        guard await !engine.isReady() else { return }
         _ = try? await withTimeLimit(.seconds(120)) { try await SpeechEngine.install(engine.listener(isLive: false)) }
     }
 

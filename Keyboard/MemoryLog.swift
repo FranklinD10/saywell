@@ -27,6 +27,12 @@ enum MemoryLog {
         }
     }
 
+    /// Memory in use, and how much more iOS will let the keyboard take, in megabytes.
+    static var room: (used: Double, left: Double) {
+        let now = reading()
+        return (now.used, now.available)
+    }
+
     /// Memory in use and what iOS allows, in a few words.
     static var summary: String {
         let now = reading()

@@ -17,6 +17,11 @@ packages:
     path: Packages/DictationCore
   TypingModel:
     path: Packages/TypingModel
+  # Runs Cohere's open speech engine. Without its traits it leaves out what Saywell doesn't use.
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio.git
+    exactVersion: 0.18.8
+    traits: []
 targets:
   Saywell:
     type: application
@@ -25,6 +30,7 @@ targets:
     dependencies:
       - package: DictationCore
       - package: TypingModel
+      - package: FluidAudio
       - target: SaywellKeyboard
     settings:
       base:
@@ -67,6 +73,7 @@ targets:
     dependencies:
       - package: DictationCore
       - package: TypingModel
+      - package: FluidAudio
     entitlements:
       path: Keyboard/SaywellKeyboard.entitlements
       properties:

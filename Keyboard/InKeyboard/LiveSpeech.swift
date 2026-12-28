@@ -18,6 +18,8 @@ final class LiveSpeech {
     private var pending: [Data] = []
     private var transcript = LiveTranscript()
     private var fed = 0
+    /// The open engine, when that is the one in use. It reads the whole recording at the end.
+    private let second: SecondReading?
 
     /// What has been heard so far.
     var text: String { transcript.text }
@@ -26,6 +28,7 @@ final class LiveSpeech {
         self.onText = onText
         inputFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true)
+        second = SecondReading(sampleRate: sampleRate)
         setup = Task { [weak self] in await self?.prepare() }
     }
 
@@ -34,8 +37,8 @@ final class LiveSpeech {
             // The app installed the model of the engine that was picked. Without it, the engine
             // Saywell starts out with does the work: a download could take minutes.
             let picked = SpeechEngine.current
-            let isReady = picked == .standard ? true : await picked.isReady()
-            let engine = isReady ? picked : .standard
+            let isReady = picked == .standard || picked == .cohere ? true : await picked.isReady()
+            let engine = isReady && picked != .cohere ? picked : .standard
             let listener = try await engine.ready(isLive: true)
             guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module]),
                 let inputFormat
@@ -68,6 +71,7 @@ final class LiveSpeech {
     private func heard(_ text: String, isFinal: Bool) { onText(transcript.apply(text, isFinal: isFinal)) }
 
     func append(_ pcm: Data) {
+        second?.append(pcm)
         guard analyzerFormat != nil else {
             pending.append(pcm)
             return
@@ -110,6 +114,15 @@ final class LiveSpeech {
 
     /// Ends the input, waits for the last words and returns the whole transcript.
     func finish() async -> String {
+        guard let second else { return await finishLive() }
+        // Both work at the same time, and the careful one is usually done first.
+        let live = Task { await finishLive() }
+        let careful = await second.text()
+        if let careful, SecondEar.pick(careful, over: transcript.text) == careful { return careful }
+        return SecondEar.pick(careful, over: await live.value)
+    }
+
+    private func finishLive() async -> String {
         await setup?.value
         continuation?.finish()
         guard let analyzer, fed > 0 else {
