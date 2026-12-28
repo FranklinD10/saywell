@@ -73,7 +73,7 @@ final class KeyboardTests: XCTestCase {
         showSaywell(app)
         let (smaller, bigger) = (app.buttons["Smaller keyboard"], app.buttons["Bigger keyboard"])
         // It may have been left at another size by the test before.
-        while bigger.waitForExistence(timeout: 2) { bigger.tap() }
+        biggest(app)
         picture("size-1-full")
         smaller.tap()
         XCTAssertTrue(bigger.waitForExistence(timeout: 5), "No way back to the big keys")
@@ -236,7 +236,7 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(chat.waitForExistence(timeout: 20))
         showSaywell(app)
         let (mic, bigger, smaller) = (app.buttons["dictateMic"], app.buttons["Bigger keyboard"], app.buttons["Smaller keyboard"])
-        while bigger.waitForExistence(timeout: 2) { bigger.tap() }
+        biggest(app)
         picture("box-1-empty")
         app.buttons["tone-clean"].tap()
         mic.tap()
@@ -352,7 +352,7 @@ final class KeyboardTests: XCTestCase {
         let (chat, sent) = (app.staticTexts["gameChat"], app.staticTexts["gameSent"])
         XCTAssertTrue(chat.waitForExistence(timeout: 20))
         showSaywell(app)
-        while app.buttons["Bigger keyboard"].waitForExistence(timeout: 2) { app.buttons["Bigger keyboard"].tap() }
+        biggest(app)
         app.buttons["Smaller keyboard"].tap()
         let macros = app.buttons["toolMacros"]
         macros.tap()
@@ -418,7 +418,7 @@ final class KeyboardTests: XCTestCase {
         box.tap()
         showSaywell(app)
         let words = { box.value as? String ?? "" }
-        while app.buttons["Bigger keyboard"].waitForExistence(timeout: 2) { app.buttons["Bigger keyboard"].tap() }
+        biggest(app)
         app.buttons["toolClips"].tap()
         XCTAssertTrue(app.buttons["panelClose"].waitForExistence(timeout: 5), "The list didn't open")
         app.buttons["panelClose"].tap()
@@ -755,6 +755,15 @@ final class KeyboardTests: XCTestCase {
     }
 
     /// Gets from Apple's keyboard to Saywell with the globe key, if it isn't already showing.
+    /// Makes the keyboard as big as it goes. It may still be sliding in, and a tap needs its button on screen.
+    private func biggest(_ app: XCUIApplication) {
+        let bigger = app.buttons["Bigger keyboard"]
+        while bigger.waitForExistence(timeout: 2) {
+            for _ in 0..<20 where !bigger.isHittable { RunLoop.current.run(until: Date.now + 0.5) }
+            bigger.tap()
+        }
+    }
+
     private func showSaywell(_ app: XCUIApplication) {
         if cameUp(in: app, looks: 5) { return }
         picture("keyboard-not-found")
