@@ -14,9 +14,9 @@ public struct KeyMetrics: Equatable, Sendable {
     public var height: CGFloat { 4 * rowHeight + 3 * rowGap + 12 }
 
     public static let phone = KeyMetrics(
-        rowHeight: 42, rowGap: 11, keyGap: 6, letterSize: 23, cornerRadius: 5, enlargesLetters: true)
+        rowHeight: 42, rowGap: 11, keyGap: 6, letterSize: 23, cornerRadius: 8, enlargesLetters: true)
     static let tablet = KeyMetrics(
-        rowHeight: 54, rowGap: 9, keyGap: 9, letterSize: 26, cornerRadius: 7, enlargesLetters: false)
+        rowHeight: 54, rowGap: 9, keyGap: 9, letterSize: 26, cornerRadius: 11, enlargesLetters: false)
 
     /// The keys for a keyboard of this width. A phone on its side is wide but not tall, and an
     /// iPad's floating keyboard is narrow: both keep the phone's keys.

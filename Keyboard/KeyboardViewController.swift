@@ -111,7 +111,7 @@ final class KeyboardViewController: UIInputViewController {
     /// The last text typed and the transcript it was tidied from, while the two can be swapped.
     private var swappable: (typed: TypedText, raw: String)? { didSet { render() } }
 
-    private static let accent = UIColor(red: 1.0, green: 0.54, blue: 0.24, alpha: 1)
+    private static let accent = KeyPad.accent
 
     // MARK: Lifecycle
 

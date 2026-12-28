@@ -13,15 +13,10 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                Text("Your voice,\n")
-                    .font(Theme.display(34))
-                    .foregroundStyle(Theme.text)
-                    + Text("typed.")
-                    .font(Theme.display(34).italic())
-                    .foregroundStyle(Theme.accentText)
-                SetupCard(model: model).padding(.top, 18)
-                stats.padding(.top, 18)
+                hero
+                SetupCard(model: model).padding(.top, 14)
                 feed.padding(.top, 8)
+                MadeBy().padding(.top, 44)
             }
             .padding(.horizontal, 18)
             // Room for the tab bar floating over the end of the list.
@@ -37,7 +32,7 @@ struct HomeView: View {
 
     private var header: some View {
         HStack {
-            BarsMark(height: 20)
+            Text("FrApps").font(Theme.display(18, weight: .bold)).foregroundStyle(Theme.accentText)
             Spacer()
             if let until = model.bridge.listeningUntil {
                 Button {
@@ -57,6 +52,23 @@ struct HomeView: View {
         .frame(height: 30)
         .padding(.top, 8)
         .padding(.bottom, 14)
+    }
+
+    /// The name, what it does, and this week in numbers, on one charcoal card.
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 16) {
+                BarsMark(height: 68, ring: Theme.onHeroSecondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Saywell").font(Theme.display(34, weight: .bold)).foregroundStyle(Theme.onHero)
+                    Text("Your voice, typed.").font(Theme.display(17)).foregroundStyle(Theme.accent)
+                }
+                Spacer(minLength: 0)
+            }
+            stats
+        }
+        .padding(20)
+        .background(Theme.hero, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
     private var stats: some View {
@@ -118,19 +130,18 @@ private struct StatTile: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(Theme.onHero)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(label)
                 .font(.caption2)
-                .foregroundStyle(Theme.secondary)
+                .foregroundStyle(Theme.onHeroSecondary)
                 .lineLimit(2)
         }
         .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .topLeading)
         .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.hairline))
+        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .combine)
     }
 }
@@ -171,7 +182,7 @@ private struct EntryCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 18))
     }
 
-    /// Orange when the cleanup changed something.
+    /// Blue when the cleanup changed something.
     private var summaryIsGood: Bool {
         let summary = HistoryDigest.summary(dictation)
         return summary.hasSuffix("removed") || summary == "Punctuation fixed"

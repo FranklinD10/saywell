@@ -1,39 +1,57 @@
 import DictationCore
 import SwiftUI
 
-/// The app icon's five bars. They rise one by one when `shown` turns true, and can sway
-/// gently afterwards, like a voice that keeps talking.
+/// The FrApps ring of six circles with a voice inside, where the FrApps logo has code. The bars
+/// rise one by one when `shown` turns true, and can sway gently afterwards, like a voice that
+/// keeps talking.
 struct BarsMark: View {
     var height: CGFloat = 120
     var color: Color = Theme.accent
+    var ring: Color = Theme.ring
     var shown = true
     var swaying = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Bar heights from the icon, as shares of the tallest.
-    private static let shares: [CGFloat] = [200, 440, 620, 340, 160].map { $0 / 620 }
+    /// Bar heights, as shares of the tallest.
+    private static let shares: [CGFloat] = [0.4, 0.72, 1, 0.58, 0.32]
 
     var body: some View {
         TimelineView(.animation(paused: !swaying || reduceMotion)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: height * 0.105) {
-                ForEach(0..<5, id: \.self) { index in
-                    let sway = swaying && !reduceMotion ? 0.86 + 0.14 * sin(time * 2.4 + Double(index) * 1.3) : 1
-                    Capsule()
-                        .fill(color)
-                        .frame(width: height * 0.16, height: height * Self.shares[index] * sway)
-                        .scaleEffect(y: shown ? 1 : 0.08)
-                        .opacity(shown ? 1 : 0)
-                        .animation(
-                            reduceMotion
-                                ? .easeOut(duration: 0.2)
-                                : .spring(response: 0.45, dampingFraction: 0.55).delay(Double(index) * 0.08),
-                            value: shown)
+            ZStack {
+                ForEach(0..<6, id: \.self) { index in circle(index) }
+                HStack(alignment: .center, spacing: height * 0.036) {
+                    ForEach(0..<5, id: \.self) { index in bar(index, time: time) }
                 }
             }
-            .frame(height: height)
+            .frame(width: height, height: height)
         }
         .accessibilityHidden(true)
+    }
+
+    private func circle(_ index: Int) -> some View {
+        let angle = CGFloat(index) * .pi / 3 - .pi / 2
+        let size = height * 0.2
+        return Circle()
+            .strokeBorder(ring, lineWidth: max(1, height * 0.045))
+            .frame(width: size, height: size)
+            .offset(x: cos(angle) * height * 0.4, y: sin(angle) * height * 0.4)
+            .opacity(shown ? 1 : 0)
+            .animation(.easeOut(duration: 0.3).delay(reduceMotion ? 0 : Double(index) * 0.06), value: shown)
+    }
+
+    private func bar(_ index: Int, time: TimeInterval) -> some View {
+        let sway: Double = swaying && !reduceMotion ? 0.86 + 0.14 * sin(time * 2.4 + Double(index) * 1.3) : 1
+        return Capsule()
+            .fill(color)
+            .frame(width: height * 0.056, height: height * 0.38 * Self.shares[index] * CGFloat(sway))
+            .scaleEffect(y: shown ? 1 : 0.08)
+            .opacity(shown ? 1 : 0)
+            .animation(
+                reduceMotion
+                    ? .easeOut(duration: 0.2)
+                    : .spring(response: 0.45, dampingFraction: 0.55).delay(Double(index) * 0.08),
+                value: shown)
     }
 }
 

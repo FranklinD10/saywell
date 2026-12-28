@@ -2,32 +2,39 @@ import DictationCore
 import SwiftUI
 import UIKit
 
-/// Paper in light mode, Ink in dark mode, following the phone. Orange (the icon's #FF8A3D) is
-/// the only warm colour: it fills buttons and bars in both, and orange text uses `accentText`,
-/// a darker orange on Paper so it stays readable.
+/// The FrApps look: the logo's sky blue on charcoal, and cool white paper in light mode,
+/// following the device. Blue fills buttons and bars; blue text uses `accentText`, a deeper blue
+/// on paper so it stays readable.
 enum Theme {
-    /// Paper #F3F1EC, Ink #0B0C0E.
-    static let background = adaptive(light: 0xF3F1EC, dark: 0x0B0C0E)
-    /// Cards: white on Paper, #16181B on Ink.
-    static let surface = adaptive(light: 0xFFFFFF, dark: 0x16181B)
-    /// The scribe's floor on a half-open iPhone Duo: a shade darker than Paper, or than Ink.
-    static let floor = adaptive(light: 0xE9E4DA, dark: 0x16181B)
+    static let background = adaptive(light: 0xF1F5F9, dark: 0x14181D)
+    static let surface = adaptive(light: 0xFFFFFF, dark: 0x222831)
+    /// The scribe's floor on a half-open iPhone Duo.
+    static let floor = adaptive(light: 0xE2E9F0, dark: 0x222831)
     static let hairline = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.07) : UIColor(white: 0.07, alpha: 0.08)
     })
-    /// Slate #131619 on Paper; the launch video's warm white #F3F1EC on Ink.
-    static let text = adaptive(light: 0x131619, dark: 0xF3F1EC)
-    static let secondary = adaptive(light: 0x6B7076, dark: 0x8E949B)
-    /// Fills: buttons, bars, progress. The same orange in both modes.
-    static let accent = Color(hex: 0xFF8A3D)
-    /// Orange for text, icons and switches: #C2560F on Paper, #FF9A55 on Ink.
-    static let accentText = adaptive(light: 0xC2560F, dark: 0xFF9A55)
-    /// Ink on an orange fill, in both modes.
-    static let onAccent = Color(hex: 0x131619)
+    static let text = adaptive(light: 0x222831, dark: 0xF1F5F9)
+    static let secondary = adaptive(light: 0x5C6672, dark: 0x9BA6B2)
+    /// Fills: buttons, bars, progress. The same blue in both modes.
+    static let accent = Color(hex: 0x4FC8F7)
+    /// Blue for text, icons and switches.
+    static let accentText = adaptive(light: 0x0A74A0, dark: 0x7AD7FB)
+    /// Charcoal on a blue fill, in both modes.
+    static let onAccent = Color(hex: 0x14181D)
+    /// The logo's ring of circles.
+    static let ring = adaptive(light: 0x8A949F, dark: 0x6B7682)
 
-    /// Headings: Apple's New York serif. Everything else stays in SF.
-    static func display(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .serif)
+    /// The charcoal card on the home page, the same in both modes.
+    static var hero: LinearGradient {
+        LinearGradient(
+            colors: [Color(hex: 0x364150), Color(hex: 0x1B2027)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+    static let onHero = Color(hex: 0xF1F5F9)
+    static let onHeroSecondary = Color(hex: 0xA9B4C0)
+
+    /// Headings and dictated words: Apple's rounded letters. Everything else stays in SF.
+    static func display(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
+        .system(size: size, weight: weight, design: .rounded)
     }
 
     private static func adaptive(light: UInt32, dark: UInt32) -> Color {

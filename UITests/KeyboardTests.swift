@@ -78,6 +78,9 @@ final class KeyboardTests: XCTestCase {
         app.launch()
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        let maker = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Created by Franklin'")).firstMatch
+        XCTAssertTrue(maker.waitForExistence(timeout: 10), "The home page doesn't say who made this")
+        picture("app-0-home")
         settings.tap()
         XCTAssertTrue(app.switches["Record from the app"].waitForExistence(timeout: 10))
         picture("app-0-settings")

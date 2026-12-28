@@ -99,8 +99,8 @@ private struct StepTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             (Text(title).foregroundStyle(Theme.text)
-                + Text(accent.map { " " + $0 } ?? "").italic().foregroundStyle(Theme.accentText))
-                .font(Theme.display(34))
+                + Text(accent.map { " " + $0 } ?? "").foregroundStyle(Theme.accentText))
+                .font(Theme.display(34, weight: .bold))
                 .fixedSize(horizontal: false, vertical: true)
             if let detail {
                 Text(detail)
@@ -216,8 +216,8 @@ private struct WelcomeStep: View {
             Spacer()
             VStack(spacing: 10) {
                 (Text("Your voice,\n").foregroundStyle(Theme.text)
-                    + Text("typed.").italic().foregroundStyle(Theme.accentText))
-                    .font(Theme.display(32))
+                    + Text("typed.").foregroundStyle(Theme.accentText))
+                    .font(Theme.display(32, weight: .bold))
                     .multilineTextAlignment(.center)
                 Text("Typed into any app. All on this iPad.")
                     .font(.subheadline)
@@ -446,7 +446,7 @@ private struct FirstDictationStep: View {
             // Something to say, for anyone stuck for words.
             Card(label: "Try saying") {
                 Text("“Um, so I’m, I’m running like ten minutes late, uh, start without me.”")
-                    .font(Theme.display(22).italic())
+                    .font(Theme.display(22))
                     .foregroundStyle(Theme.secondary)
             }
         }

@@ -42,7 +42,7 @@ struct SettingsView: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Settings").font(Theme.display(34)).foregroundStyle(Theme.text)
+                    Text("Settings").font(Theme.display(34, weight: .bold)).foregroundStyle(Theme.text)
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
@@ -120,6 +120,8 @@ struct SettingsView: View {
             } footer: {
                 Text("Recordings made in the app are deleted after 7 days. The keyboard keeps no recordings. Text stays until you delete it.")
             }
+
+            Section { MadeBy(showsCredits: true).listRowBackground(Color.clear) }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)

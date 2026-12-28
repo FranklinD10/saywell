@@ -87,7 +87,7 @@ final class KeyPad: UIView {
         popup.isUserInteractionEnabled = false
         addSubview(popup)
         trail.fillColor = nil
-        trail.strokeColor = UIColor(red: 1, green: 0.54, blue: 0.24, alpha: 0.85).cgColor
+        trail.strokeColor = Self.accent.withAlphaComponent(0.85).cgColor
         trail.lineWidth = 7
         trail.lineCap = .round
         trail.lineJoin = .round
@@ -475,16 +475,14 @@ final class KeyPad: UIView {
             for placed in row {
                 let isDown = down.contains("\(placed.frame)")
                 let lit = placed.key == .shift && shift != .off
-                let action = placed.key == .ret && returnTitle != nil
+                let action = placed.key == .ret
                 let fill: UIColor
                 if action {
-                    fill = isDown ? UIColor.systemBlue.withAlphaComponent(0.7) : .systemBlue
+                    fill = isDown ? Self.accent.withAlphaComponent(0.7) : Self.accent
                 } else if lit {
                     fill = .white
-                } else if isFunction(placed.key) {
-                    fill = isDark ? UIColor(white: isDown ? 0.42 : 0.27, alpha: 1) : UIColor(white: isDown ? 0.99 : 0.68, alpha: 1)
                 } else {
-                    fill = isDark ? UIColor(white: isDown ? 0.27 : 0.42, alpha: 1) : UIColor(white: isDown ? 0.68 : 0.99, alpha: 1)
+                    fill = keyColor(isQuiet: isFunction(placed.key) != isDown)
                 }
                 let shape = UIBezierPath(roundedRect: placed.frame, cornerRadius: metrics.cornerRadius)
                 UIColor(white: 0, alpha: isDark ? 0.5 : 0.3).setFill()
@@ -496,13 +494,30 @@ final class KeyPad: UIView {
         }
     }
 
+    /// The FrApps logo's sky blue.
+    static let accent = UIColor(red: 0.31, green: 0.784, blue: 0.969, alpha: 1)
+
+    /// Charcoal keys in the dark, white and cool grey ones in the light. Shift, delete and the
+    /// like are quiet; pressing a key swaps the two.
+    private func keyColor(isQuiet: Bool) -> UIColor {
+        if isQuiet {
+            return isDark
+                ? UIColor(red: 0.16, green: 0.19, blue: 0.23, alpha: 1) : UIColor(red: 0.77, green: 0.81, blue: 0.86, alpha: 1)
+        }
+        return isDark ? UIColor(red: 0.27, green: 0.31, blue: 0.37, alpha: 1) : .white
+    }
+
     private func drawLabel(_ key: Key, in frame: CGRect, lit: Bool, action: Bool) {
-        let ink: UIColor = action ? .white : (lit ? .black : (isDark ? .white : .black))
+        let ink: UIColor = action || lit || !isDark ? .black : .white
         switch key {
         case .character(let text):
             draw(text: shown(text), size: face == .letters ? metrics.letterSize : metrics.letterSize - 2, in: frame, ink: ink)
         case .space:
-            draw(text: "space", size: 16, in: frame, ink: ink)
+            if frame.width > 240 {
+                draw(text: "Saywell by Franklin", size: 15, in: frame, ink: ink.withAlphaComponent(0.55))
+            } else {
+                draw(text: "space", size: 16, in: frame, ink: ink)
+            }
         case .ret:
             if let returnTitle {
                 draw(text: returnTitle, size: 16, in: frame, ink: ink)

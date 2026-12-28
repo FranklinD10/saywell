@@ -16,6 +16,8 @@ struct ChecksView: View {
     @State private var checks: [Check] = []
     @State private var memory: [String] = []
     @State private var copied = false
+    /// nil until the speech system has answered, which can take a while.
+    @State private var hasEnglish: Bool?
 
     var body: some View {
         Form {
@@ -56,8 +58,11 @@ struct ChecksView: View {
         .background(Theme.background)
         .safeAreaPadding(.bottom, 80)
         .task {
+            hasEnglish = await SpeechTranscriber.installedLocales.contains { $0.language.languageCode == .english }
+        }
+        .task {
             while !Task.isCancelled {
-                await refresh()
+                refresh()
                 try? await Task.sleep(for: .seconds(2))
             }
         }
@@ -67,9 +72,8 @@ struct ChecksView: View {
         (checks.map { "\($0.isFine ? "OK " : "NO ")\($0.id): \($0.detail)" } + memory).joined(separator: "\n")
     }
 
-    private func refresh() async {
+    private func refresh() {
         let microphone = AVAudioApplication.shared.recordPermission == .granted
-        let languages = await SpeechTranscriber.installedLocales.filter { $0.language.languageCode == .english }
         let link = DictateLink.link
         let apple = Self.appleIntelligence
         let usesGemini = Brain.choice == .gemini
@@ -79,7 +83,7 @@ struct ChecksView: View {
             Check(
                 id: "Speech to text", isFine: SpeechTranscriber.isAvailable,
                 detail: !SpeechTranscriber.isAvailable
-                    ? "Not on this device" : (languages.isEmpty ? "Ready, English downloads on first use" : "Ready")),
+                    ? "Not on this device" : (hasEnglish == false ? "Ready, English downloads on first use" : "Ready")),
             Check(id: "Apple's AI", isFine: apple.isFine, detail: apple.detail),
             Check(
                 id: "Gemini", isFine: !usesGemini || Brain.geminiClient != nil,
