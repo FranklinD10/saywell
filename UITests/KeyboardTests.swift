@@ -271,7 +271,10 @@ final class KeyboardTests: XCTestCase {
         RunLoop.current.run(until: Date.now + 2)
         picture("first-5-upright")
         XCUIDevice.shared.press(.home)
+        // Asked before it has left, the simulator stays on the home screen.
+        _ = app.wait(for: .runningBackground, timeout: 10)
         app.activate()
+        if !app.wait(for: .runningForeground, timeout: 10) { app.activate() }
         expect("the text again") { self.shown(app) == self.shorter }
     }
 
