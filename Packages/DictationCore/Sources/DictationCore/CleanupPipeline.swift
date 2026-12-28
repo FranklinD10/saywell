@@ -80,7 +80,8 @@ public struct CleanupPipeline: Sendable {
         let end = totalTimeout.map { ContinuousClock.now + $0(chunks.count) }
         // One that failed once, such as an online one without a connection, isn't asked again.
         var cleaner = cleaner
-        func timeLeft() -> Duration { end.map { min(chunkTimeout, $0 - .now) } ?? chunkTimeout }
+        // Nothing more is asked once the whole thing is called off.
+        func timeLeft() -> Duration { Task.isCancelled ? .zero : end.map { min(chunkTimeout, $0 - .now) } ?? chunkTimeout }
 
         for chunk in chunks {
             let prefix = finished
@@ -128,7 +129,8 @@ public struct CleanupPipeline: Sendable {
     }
 
     /// Returns when the cleaner finishes or the timeout passes, whichever is first. A cleaner that
-    /// ignores cancellation is abandoned, not waited for, and its late partials are dropped.
+    /// ignores cancellation is abandoned, not waited for, and its late partials are dropped. When
+    /// this is called off, so is the cleaner.
     private func cleanWithTimeout(
         _ cleaner: any Cleaner, _ chunk: String, within timeout: Duration, onPartial: @escaping @Sendable (String) -> Void
     ) async throws -> String {
@@ -138,18 +140,22 @@ public struct CleanupPipeline: Sendable {
                 if race.isOpen { onPartial(partial) }
             }
         }
-        return try await withCheckedThrowingContinuation { continuation in
-            Task {
-                let result = await work.result
-                if race.close() { continuation.resume(with: result) }
-            }
-            Task {
-                try? await Task.sleep(for: timeout)
-                if race.close() {
-                    work.cancel()
-                    continuation.resume(throwing: CleanerError.timedOut)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                Task {
+                    let result = await work.result
+                    if race.close() { continuation.resume(with: result) }
+                }
+                Task {
+                    try? await Task.sleep(for: timeout)
+                    if race.close() {
+                        work.cancel()
+                        continuation.resume(throwing: CleanerError.timedOut)
+                    }
                 }
             }
+        } onCancel: {
+            work.cancel()
         }
     }
 }

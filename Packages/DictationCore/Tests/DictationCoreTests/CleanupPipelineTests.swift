@@ -295,4 +295,26 @@ import Testing
         #expect(partials.values.first == chunks[0])
         #expect(partials.values.last == result.text)
     }
+
+    @Test func callingItOffStopsTheCleaner() async throws {
+        let text = sentences(count: 15, wordsEach: 20)
+        let seen = Collector<String>()
+        let cleaner = FakeCleaner { raw, _ in
+            seen.add("asked")
+            do { try await Task.sleep(for: .seconds(60)) } catch {
+                seen.add("stopped")
+                throw error
+            }
+            return raw
+        }
+        let run = Task { await CleanupPipeline(cleaner: cleaner, chunkTimeout: .seconds(60)).run(text) { _ in } }
+        while seen.values.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        let left = Date.now
+        run.cancel()
+        let result = await run.value
+        #expect(Date.now.timeIntervalSince(left) < 10)
+        // The other two parts weren't asked about any more, and nothing that was said is lost.
+        #expect(seen.values == ["asked", "stopped"])
+        #expect(TextStats.words(result.text) == TextStats.words(text))
+    }
 }
