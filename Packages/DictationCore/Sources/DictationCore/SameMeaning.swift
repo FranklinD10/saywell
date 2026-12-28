@@ -208,6 +208,8 @@ enum SameMeaning {
                     if last == .big { part += value } else { close(&self); part = value }
                     last = .tens
                 } else if token == "hundred" {
+                    // A speech engine can repeat a word many times over noise.
+                    guard part < 1_000_000 else { continue }
                     (part, last) = (max(part, 1) * 100, .big)
                 } else if token == "thousand" || token == "grand" || token == "million" {
                     guard part < 1_000_000 else { continue }
@@ -227,7 +229,7 @@ enum SameMeaning {
             var text = text.lowercased().replacing(#"(?<=\d),(?=\d{3}\b)"#, with: "")
                 .replacing(#"\b(?:100|(?:a |one )?hundred) ?(?:percent\b|%)"#, with: " ")
             let figure = "(\\d+|" + small.keys.joined(separator: "|") + ")"
-            func number(_ word: String) -> Int { Int(word) ?? small[word] ?? 0 }
+            func number(_ word: String) -> Int { min(Int(word) ?? small[word] ?? 0, 1_000_000_000) }
             while let parts = text.pieces(of: #"\b"# + figure + " point " + figure + #"\b"#) {
                 text.replaceSubrange(parts.range, with: "\(number(parts[1])).\(number(parts[2]))")
             }

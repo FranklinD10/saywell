@@ -66,6 +66,13 @@ import Testing
         #expect(!SameMeaning.isKept(said: "the 3 of us will be there at 7", written: "We'll be there at 8.", mayLeaveOut: true))
     }
 
+    /// Noise can come out as one word over and over, or as an endless number.
+    @Test(arguments: ["hundred ", "thousand ", "million ", "half past ", "one point ", "no ", "9223372036854775807 ", "half past 9223372036854775807 ", "9.9 million "])
+    func nonsenseIsNoProblem(word: String) {
+        let text = String(repeating: word, count: 60)
+        #expect(SameMeaning.isKept(said: text, written: text))
+    }
+
     @Test func tidyingKeepsEveryNot() {
         #expect(CleanupGuard.check(raw: "um i am not coming tonight sorry", cleaned: "I am coming tonight, sorry.") == .reject(.lostContent))
         #expect(CleanupGuard.check(raw: "i am actually not coming tonight", cleaned: "I am coming tonight.") == .reject(.lostContent))
