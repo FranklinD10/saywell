@@ -254,9 +254,9 @@ final class KeyboardTests: XCTestCase {
         let box = app.descendants(matching: .any)["demoBox"].firstMatch
         box.tap()
         showSaywell(app)
-        for _ in 0..<8 where !(box.value as? String ?? "").contains("garage") {
+        for _ in 0..<2 where !(box.value as? String ?? "").contains("garage") {
             app.buttons["dictateMic"].tap()
-            RunLoop.current.run(until: Date.now + 12)
+            for _ in 0..<65 where (box.value as? String ?? "").count < 20 { RunLoop.current.run(until: Date.now + 1) }
         }
         print("ENGINE in the keyboard: \(box.value as? String ?? "")")
         picture("engine-1-keyboard")

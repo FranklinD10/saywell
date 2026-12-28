@@ -56,11 +56,11 @@ final class SecondReading {
     }
 
     /// What was said, or nil when the engine can't tell in time.
-    func text() async -> String? {
+    func text(within limit: Double? = nil) async -> String? {
         let samples = sound.map { Float($0) / 32_768 }
         sound = []
         let started = Date.now
-        let limit = SecondEar.patience(for: Double(samples.count) / Self.rate)
+        let limit = limit ?? SecondEar.patience(for: Double(samples.count) / Self.rate)
         let text = try? await withTimeLimit(.seconds(limit)) { try await OpenSpeech.transcribe(samples) }
         if text != nil {
             let took = Date.now.timeIntervalSince(started)
@@ -93,7 +93,8 @@ final class SecondReading {
             for start in stride(from: 0, to: Int(buffer.frameLength), by: 4096) {
                 reading.append(Data(bytes: samples + start, count: min(4096, Int(buffer.frameLength) - start) * 2))
             }
-            return await reading.text()
+            // A simulator does this without the chip made for it, many times slower.
+            return await reading.text(within: 60)
         }
     #endif
 
