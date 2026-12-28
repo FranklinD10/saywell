@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the keyboard tests on an iPad simulator that has Saywell's keyboard turned on.
-# Give it the names of tests to run only those.
+# Give it the names of tests to run only those. Names after --dark run in dark mode.
 set -euo pipefail
 keyboard=io.github.franklind10.saywell.keyboard
 say() { echo "== $(date +%T) $*"; }
@@ -53,26 +53,55 @@ done
 xcrun simctl shutdown "$udid"
 xcrun simctl bootstatus "$udid" -b | tail -1
 
-say "Testing"
-rm -rf Tests.xcresult
-only=()
-for name in "$@"; do only+=("-only-testing:SaywellUITests/KeyboardTests/$name"); done
-xcodebuild test-without-building -project Saywell.xcodeproj -scheme Saywell -destination "id=$udid" \
-  -derivedDataPath build -resultBundlePath Tests.xcresult -parallel-testing-enabled NO \
-  ${only[@]+"${only[@]}"} > test.log 2>&1 || status=$?
+# What the keyboard's main thread is doing, every few seconds: the only way to see why it froze.
+mkdir -p stacks
+(
+  while sleep 3; do
+    pid=$(pgrep -x SaywellKeyboard | tail -1 || true)
+    [ -n "$pid" ] || continue
+    sample "$pid" 1 250 -mayDie -file stacks/now.txt > /dev/null 2>&1 || continue
+    awk '/^ +[0-9]+ Thread_/ { n++ } /^Total number in stack/ { exit } n == 1' stacks/now.txt \
+      > "stacks/$(date +%H-%M-%S).txt"
+  done
+) &
+watcher=$!
+
+light=() dark=() look=light
+for name in "$@"; do
+  if [ "$name" = --dark ]; then look=dark; continue; fi
+  test="-only-testing:SaywellUITests/KeyboardTests/$name"
+  if [ $look = dark ]; then dark+=("$test"); else light+=("$test"); fi
+done
+: > test.log
+try() {
+  say "Testing in $1 mode"
+  xcrun simctl ui "$udid" appearance "$1"
+  rm -rf "$1.xcresult"
+  xcodebuild test-without-building -project Saywell.xcodeproj -scheme Saywell -destination "id=$udid" \
+    -derivedDataPath build -resultBundlePath "$1.xcresult" -parallel-testing-enabled NO "${@:2}" >> test.log 2>&1 || status=$?
+}
+try light ${light[@]+"${light[@]}"}
+if [ -n "${dark[*]-}" ]; then try dark "${dark[@]}"; fi
+kill "$watcher" 2> /dev/null || true
+rm -f stacks/now.txt
 grep -E "error:|Test Case.*(passed|failed)|TEST (SUCCEEDED|FAILED)" test.log | sort -u | cut -c1-300 || true
 
 say "Collecting pictures"
 mkdir -p pictures
-xcrun xcresulttool export attachments --path Tests.xcresult --output-path pictures > /dev/null || true
+for look in light dark; do
+  [ -d "$look.xcresult" ] || continue
+  xcrun xcresulttool export attachments --path "$look.xcresult" --output-path "exported-$look" > /dev/null || true
+  cp "exported-$look/manifest.json" "pictures/manifest-$look.json" || true
+done
 python3 - <<'PY'
 import json, os, re
-listing = "pictures/manifest.json"
-if os.path.exists(listing):
+for look in ("light", "dark"):
+    listing = f"exported-{look}/manifest.json"
+    if not os.path.exists(listing): continue
     for test in json.load(open(listing)):
         for a in test.get("attachments", []):
-            source = os.path.join("pictures", a["exportedFileName"])
-            name = a.get("suggestedHumanReadableName", "").split("_")[0]
+            source = os.path.join(f"exported-{look}", a["exportedFileName"])
+            name = ("dark-" if look == "dark" else "") + a.get("suggestedHumanReadableName", "").split("_")[0]
             # GitHub refuses file names with quotes, colons and the like.
             name = re.sub(r"[^A-Za-z0-9.-]+", "-", name).strip("-")[:60]
             if not os.path.exists(source): continue

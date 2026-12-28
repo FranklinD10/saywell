@@ -99,39 +99,40 @@ final class KeyboardTests: XCTestCase {
         picture("app-3-checks")
     }
 
-    /// The app and the keyboard in light and in dark, with a dictation made on the way.
-    func testBothLooks() {
-        defer { XCUIDevice.shared.appearance = .light }
+    /// Every page on the way through a dictation, then the keyboard. The script runs this once
+    /// in light and once in dark, to look at the pictures.
+    func testEveryPage() {
         XCUIDevice.shared.orientation = .landscapeLeft
-        for look in ["light", "dark"] {
-            XCUIDevice.shared.appearance = look == "dark" ? .dark : .light
-            let app = XCUIApplication()
-            app.launchArguments = ["-uiTestFakes"]
-            app.launch()
-            let mic = app.buttons["recordButton"]
-            let stop = app.buttons["primaryButton"]
-            XCTAssertTrue(mic.waitForExistence(timeout: 20))
-            picture("\(look)-1-home")
-            for _ in 0..<2 where !stop.exists {
-                mic.tap()
-                _ = stop.waitForExistence(timeout: 6)
-            }
-            RunLoop.current.run(until: Date.now + 3)
-            picture("\(look)-2-recording")
-            stop.tap()
-            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 12), "The dictation never finished")
-            RunLoop.current.run(until: Date.now + 1.5)
-            picture("\(look)-3-finished")
-            app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'thursday'")).firstMatch.tap()
-            XCTAssertTrue(app.buttons["Redo"].waitForExistence(timeout: 10), "The dictation didn't open")
-            picture("\(look)-4-dictation")
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestFakes"]
+        app.launch()
+        let mic = app.buttons["recordButton"]
+        let stop = app.buttons["primaryButton"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        RunLoop.current.run(until: Date.now + 1.5)
+        picture("page-1-home")
+        for _ in 0..<2 where !stop.exists {
+            mic.tap()
+            _ = stop.waitForExistence(timeout: 6)
         }
+        RunLoop.current.run(until: Date.now + 3)
+        picture("page-2-recording")
+        stop.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 12), "The dictation never finished")
+        RunLoop.current.run(until: Date.now + 1.5)
+        picture("page-3-finished")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'thursday'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Redo"].waitForExistence(timeout: 10), "The dictation didn't open")
+        picture("page-4-dictation")
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.switches["Record from the app"].waitForExistence(timeout: 10))
+        picture("page-5-settings")
         let game = launch(["-game"])
         showSaywell(game)
         game.buttons["tone-formal"].tap()
         game.buttons["dictateMic"].tap()
         expect("a formal message") { game.staticTexts["gameChat"].label.contains(self.formal) }
-        picture("dark-5-keyboard")
+        picture("page-6-keyboard")
     }
 
     private func press(_ name: String, in app: XCUIApplication) {

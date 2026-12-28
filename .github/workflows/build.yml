@@ -53,7 +53,7 @@ jobs:
           - part: game
             tests: testTonesInAGame testTheNextMessageInAGame
           - part: pages
-            tests: testSetupAndSettings testBothLooks
+            tests: testSetupAndSettings testEveryPage --dark testEveryPage
     steps:
       - uses: actions/checkout@v7
       - run: brew install --quiet xcodegen && xcodegen generate
@@ -64,6 +64,7 @@ jobs:
           name: pictures-${{ matrix.part }}
           path: |
             pictures
+            stacks
             build.log
             test.log
             keyboard.log
