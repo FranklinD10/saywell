@@ -875,6 +875,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func handle(_ key: KeyPad.Key) {
         if key == .hide {
+            emojiMode = .off
             dismissKeyboard()
             return
         }

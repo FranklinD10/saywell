@@ -111,11 +111,75 @@ final class KeyboardTests: XCTestCase {
         press("emoji", in: app)
         RunLoop.current.run(until: Date.now + 1)
         picture("size-8-emoji")
-        // The key that hides the keyboard works while looking for an emoji too.
-        app.buttons["Search Emoji"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["End emoji search"].waitForExistence(timeout: 5), "The search didn't open")
+    }
+
+    /// The key that hides the keyboard, also while looking for an emoji. A tap on the box has to
+    /// bring the keyboard back every time.
+    func testHidingTheKeyboard() {
+        let app = launch([])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        let (mic, search) = (app.buttons["dictateMic"], app.buttons["End emoji search"])
+        let isUp = { mic.exists && mic.isHittable }
+        showSaywell(app)
+        expect("the keyboard") { isUp() }
         press("Hide keyboard", in: app)
-        expect("the keyboard gone") { !app.buttons["End emoji search"].exists }
+        expect("the keyboard gone") { !isUp() }
+        box.tap()
+        expect("the keyboard back after a tap") { isUp() }
+
+        press("emoji", in: app)
+        app.buttons["Search Emoji"].firstMatch.tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5), "The search didn't open")
+        press("Hide keyboard", in: app)
+        expect("the keyboard gone during a search") { !(search.exists && search.isHittable) }
+        box.tap()
+        expect("the letters back after a tap") { isUp() }
+    }
+
+    /// Which keyboard makes iOS keep the keyboard down after the app starts again.
+    func testWhoStaysHidden() {
+        let app = launch([])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        let mic = app.buttons["dictateMic"]
+        let place = { "\(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "none"), mic \(mic.exists ? "\(mic.frame), hittable \(mic.isHittable)" : "none")" }
+        let wait = { (seconds: Double) in RunLoop.current.run(until: Date.now + seconds) }
+        showSaywell(app)
+        print("NOTE screen \(app.frame), keyboard \(place())")
+        press("Hide keyboard", in: app)
+        wait(3)
+        print("NOTE Saywell hidden: \(place()), focus \(box.debugDescription.contains("Keyboard Focused"))")
+        app.terminate()
+        app.launch()
+        wait(8)
+        print("NOTE started again after Saywell was hidden: \(place()), focus \(box.debugDescription.contains("Keyboard Focused"))")
+        picture("hidden-1-saywell")
+        box.tap()
+        wait(3)
+        print("NOTE and after a tap: \(place())")
+        app.terminate()
+        app.launch()
+        wait(8)
+        print("NOTE started once more: \(place())")
+        for next in [app.buttons["Next keyboard"].firstMatch, app.keys["Next keyboard"].firstMatch] where next.exists && next.isHittable {
+            next.tap()
+            break
+        }
+        wait(3)
+        picture("hidden-2-apple")
+        let hide = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Hide keyboard' OR label ==[c] 'Dismiss'")).firstMatch
+        print("NOTE Apple's: \(place()), hide key \(hide.exists)")
+        guard hide.exists else { return print("NOTE \(app.keyboards.firstMatch.debugDescription)") }
+        hide.tap()
+        wait(3)
+        print("NOTE Apple's hidden: \(place()), focus \(box.debugDescription.contains("Keyboard Focused"))")
+        app.terminate()
+        app.launch()
+        wait(8)
+        print("NOTE started again after Apple's was hidden: \(place()), focus \(box.debugDescription.contains("Keyboard Focused"))")
+        picture("hidden-3-apple")
+        box.tap()
+        wait(3)
+        print("NOTE and after a tap: \(place())")
     }
 
     /// Opens the pages people set the keyboard up with, and tries the Gemini key box.
@@ -255,7 +319,7 @@ final class KeyboardTests: XCTestCase {
         let heard = app.staticTexts["engineHeard"]
         XCTAssertTrue(heard.waitForExistence(timeout: 900), "The engine never answered")
         XCTAssertTrue(heard.label.lowercased().contains("garage"), "The app heard: \(heard.label)")
-        print("ENGINE in the app: \(heard.label)")
+        print("NOTE the app heard: \(heard.label)")
         let box = app.descendants(matching: .any)["demoBox"].firstMatch
         box.tap()
         showSaywell(app)
@@ -263,7 +327,7 @@ final class KeyboardTests: XCTestCase {
             app.buttons["dictateMic"].tap()
             for _ in 0..<65 where (box.value as? String ?? "").count < 20 { RunLoop.current.run(until: Date.now + 1) }
         }
-        print("ENGINE in the keyboard: \(box.value as? String ?? "")")
+        print("NOTE the keyboard typed: \(box.value as? String ?? "")")
         picture("engine-1-keyboard")
         XCTAssertTrue((box.value as? String ?? "").contains("garage"), "The keyboard typed: \(box.value as? String ?? "")")
     }

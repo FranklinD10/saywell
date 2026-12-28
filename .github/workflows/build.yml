@@ -8,9 +8,9 @@ on:
       quick:
         description: Only see whether it builds
         type: boolean
-      engine:
-        description: Also fetch the open speech engine and try it
-        type: boolean
+      only:
+        description: Run just these keyboard tests, such as testOpenEngine
+        type: string
 permissions:
   contents: read
 jobs:
@@ -25,7 +25,7 @@ jobs:
       - run: swift test --package-path Packages/TypingModel 2>&1 | grep -vE "^\[|◇|✔ Test [^r]" ; exit ${PIPESTATUS[0]}
   ipa:
     name: Make the IPA (${{ matrix.mac }})
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: "!inputs.only && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')"
     # Built twice, because the newest Macs can keep a build waiting for a long time.
     strategy:
       fail-fast: false
@@ -50,7 +50,7 @@ jobs:
           path: Saywell.ipa
   keyboard:
     name: Try the keyboard on an iPad simulator (${{ matrix.part }})
-    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && !inputs.quick)
+    if: "!inputs.only && !inputs.quick && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')"
     # Simulators hang on the Xcode 27 Macs for now, so this uses the steadier ones.
     runs-on: macos-26
     timeout-minutes: 25
@@ -63,7 +63,7 @@ jobs:
           - part: game
             tests: testTonesInAGame testTheNextMessageInAGame
           - part: sizes
-            tests: testKeyboardSizes --dark testKeyboardSizes
+            tests: testKeyboardSizes testHidingTheKeyboard --dark testKeyboardSizes
           - part: pages
             tests: testSetupAndSettings testEveryPage --dark testEveryPage
           - part: voice
@@ -82,23 +82,26 @@ jobs:
             build.log
             test.log
             keyboard.log
-  engine:
-    name: Try the open speech engine
-    if: github.event_name == 'workflow_dispatch' && inputs.engine
+  only:
+    name: Run the chosen tests
+    if: inputs.only
     runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - run: brew install --quiet xcodegen && xcodegen generate
-      - run: bash scripts/simulator.sh testOpenEngine
-      - run: grep -h "ENGINE in" test.log; grep -hE "second|limit" keyboard.log | tail -20 | cut -c1-200
+      - run: bash scripts/simulator.sh $TESTS
+        env:
+          TESTS: ${{ inputs.only }}
+      - run: grep -h "^NOTE" test.log; grep -hE "second-" keyboard.log | tail -20 | cut -c1-200
         if: always()
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pictures-engine
+          name: pictures-only
           path: |
             pictures
+            stacks
             build.log
             test.log
             keyboard.log
