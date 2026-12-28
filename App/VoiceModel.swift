@@ -178,10 +178,7 @@ final class VoiceModel {
         save()
         if let best = SpeechEngine(id: EngineScore.pick(scores, current: engine.id)) { set(best) }
         await relearn()
-        if !isScripted {
-            await SpeechEngine.letGo(except: [engine, .standard])
-            await OpenSpeech.letGo()
-        }
+        if !isScripted { await SpeechEngine.letGo(except: [engine, .standard]) }
     }
 
     private func prepare(_ engine: SpeechEngine) async {
@@ -276,6 +273,7 @@ final class VoiceModel {
         memory = fresh
         save()
         share()
+        await OpenSpeech.letGo()
     }
 
     private func share() {

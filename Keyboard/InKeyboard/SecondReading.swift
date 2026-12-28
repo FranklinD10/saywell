@@ -105,7 +105,7 @@ final class SecondReading {
     /// iOS closes a keyboard that takes too much memory, without a word. After that happened twice
     /// the open engine stays out of this keyboard.
     private static var hasRoom: Bool {
-        if isBusy {
+        if isBusy, !isBusyHere {
             isBusy = false
             kills += 1
         }
@@ -120,13 +120,22 @@ final class SecondReading {
     /// True while the engine is at work. Still true at the next start, it means iOS closed the keyboard.
     private static var isBusy: Bool {
         get { UserDefaults.standard.bool(forKey: "secondReadingBusy") }
-        set { UserDefaults.standard.set(newValue, forKey: "secondReadingBusy") }
+        set {
+            isBusyHere = newValue
+            UserDefaults.standard.set(newValue, forKey: "secondReadingBusy")
+        }
     }
 
+    /// The same, but only for this start of the keyboard: a second dictation while the engine is
+    /// still loading for the first is nothing to worry about.
+    private static var isBusyHere = false
+
     private static var kills: Int {
-        get { UserDefaults.standard.integer(forKey: "secondReadingKills") }
-        set { UserDefaults.standard.set(newValue, forKey: "secondReadingKills") }
+        get { UserDefaults.standard.integer(forKey: killsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: killsKey) }
     }
+    /// A new version of Saywell gets a new try.
+    private static let killsKey = "secondReadingKills-" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")
 
     /// Shown on the app's Checks page.
     private static func report(_ words: String) { DictateLink.defaults.set(words, forKey: "secondReading") }
@@ -138,6 +147,8 @@ final class SecondReading {
             try? await OpenSpeech.getReady()
             let took = Date.now.timeIntervalSince(started)
             await MainActor.run { MemoryLog.note(String(format: "second-engine-loaded took=%.1fs", took)) }
+            // The dictation was called off meanwhile.
+            if await current == nil { await rest() }
         }
     }
 
