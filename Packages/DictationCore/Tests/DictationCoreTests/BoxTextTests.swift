@@ -202,6 +202,20 @@ import Testing
         #expect(result11)
         #expect(list.macros.map(\.name) == ["mine", "b", "c"])
     }
+
+    @Test func aCorrectedOneReplacesOnlyWhatTheUserLeftAlone() {
+        var supplied = [Macro(name: "a", text: "1"), Macro(name: "b", text: "2"), Macro(name: "c", text: "3")]
+        var list = MacroList()
+        _ = list.take(supplied)
+        list.macros[1].text = "my own"
+        list.macros.remove(at: 2)
+        for index in supplied.indices { supplied[index].text += "!" }
+        let hasNew = list.take(supplied)
+        #expect(hasNew)
+        #expect(list.macros.map(\.text) == ["1!", "my own"])
+        let hasMore = list.take(supplied)
+        #expect(!hasMore)
+    }
 }
 
 @Suite struct ClipsTests {

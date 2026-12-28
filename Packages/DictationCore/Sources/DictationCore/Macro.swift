@@ -88,19 +88,29 @@ public struct Macro: Codable, Equatable, Identifiable, Sendable {
 /// All of the macros, in the order the user gave them.
 public struct MacroList: Codable, Equatable, Sendable {
     public var macros: [Macro] = []
-    /// The ones that came with the app and were taken over. Each only once, so that one the user
+    /// The ones that came with the app, as they came. Each is added only once, so that one the user
     /// deleted stays away.
-    private var taken: Set<UUID> = []
+    private var taken: [Macro] = []
 
     public init(_ macros: [Macro] = []) { self.macros = macros }
 
-    /// Adds what came with the app. True when there was something new.
+    /// Adds what came with the app. True when there was something new. A corrected one takes the
+    /// place of the one before, unless the user changed that.
     public mutating func take(_ supplied: [Macro]) -> Bool {
-        let new = supplied.filter { !taken.contains($0.id) }
-        guard !new.isEmpty else { return false }
-        macros += new.filter { one in !macros.contains { $0.id == one.id } }
-        taken.formUnion(new.map(\.id))
-        return true
+        var isNew = false
+        for one in supplied {
+            let before = taken.first { $0.id == one.id }
+            guard before != one else { continue }
+            isNew = true
+            taken.removeAll { $0.id == one.id }
+            taken.append(one)
+            if let index = macros.firstIndex(where: { $0.id == one.id }) {
+                if macros[index] == before { macros[index] = one }
+            } else if before == nil {
+                macros.append(one)
+            }
+        }
+        return isNew
     }
 
     /// The headings, in the order they first appear.
