@@ -141,16 +141,26 @@ enum SameMeaning {
                 if denials.contains(all[index]) { sure += 1 } else if nearDenials.contains(all[index]) { near += 1 }
             }
             for index in all.indices where nots.contains(all[index]) {
-                let next = all[(index + 1)...].first { !TextStats.stopwords.contains($0) && !TextStats.fillers.contains($0) }
+                // "I don't think he's coming" says the same as "I think he's not coming".
+                let next = all[(index + 1)...].first {
+                    !TextStats.stopwords.contains($0) && !TextStats.fillers.contains($0) && !Self.opinions.contains($0)
+                }
                 if let next { denied.insert(next) }
             }
         }
 
-        /// The word stands there with no "not" or the like around it.
+        private static let opinions: Set<String> = [
+            "think", "thinks", "believe", "feel", "suppose", "guess", "expect", "seem", "seems", "look", "looks", "want", "wants", "really",
+        ]
+        private static let turns: Set<String> = ["but", "because", "although", "though"]
+
+        /// The word stands there with no "not" or the like around it, in its own part of the sentence.
         func states(_ word: String) -> Bool {
+            func isDenial(_ word: String) -> Bool { denials.contains(word) || nearDenials.contains(word) }
             let places = words.indices.filter { words[$0] == word }
             return !places.isEmpty && !places.contains { place in
-                words[max(0, place - 6)...min(words.count - 1, place + 3)].contains { denials.contains($0) || nearDenials.contains($0) }
+                words[max(0, place - 6)...place].reversed().prefix { !Self.turns.contains($0) }.contains(where: isDenial)
+                    || words[place...min(words.count - 1, place + 3)].prefix { !Self.turns.contains($0) && $0 != "and" && $0 != "so" }.contains(where: isDenial)
             }
         }
     }
@@ -198,6 +208,8 @@ enum SameMeaning {
             "half": [30, 2], "third": [3], "triple": [3], "quarter": [15, 45, 4], "fourth": [4], "fifth": [5], "sixth": [6],
             "seventh": [7], "eighth": [8], "ninth": [9], "tenth": [10], "dozen": [12], "noon": [12], "midday": [12], "midnight": [12],
         ]
+        /// The words that numbers are said with.
+        static let spoken = Set(small.keys).union(tens.keys).union(["oh", "double", "triple", "hundred", "thousand", "million"])
         private enum Last { case none, small, tens, big }
 
         init(_ text: String) {
@@ -366,8 +378,10 @@ enum SameMeaning {
 
     /// Half of a long message is gone.
     private static func isCutShort(_ written: String, said: String) -> Bool {
-        let before = TextStats.contentWords(said).count
-        return before >= 8 && TextStats.contentWords(written).count * 2 < before
+        // Numbers have a check of their own, and a phone number is ten words or one.
+        func count(_ text: String) -> Int { TextStats.contentWords(text).count { !Numbers.spoken.contains($0) && Int($0) == nil } }
+        let before = count(said)
+        return before >= 8 && count(written) * 2 < before
     }
 }
 
