@@ -251,8 +251,6 @@ final class KeyboardTests: XCTestCase {
         app.buttons["tone-formal"].tap()
         expect("the formal words again") { self.shown(app) == self.formal }
         mic.tap()
-        // While it listens, a tap on Send does nothing.
-        app.buttons["boxMain"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         expect("more said after it") { self.shown(app) == "\(self.formal) \(self.formal)" }
         XCTAssertEqual(chat.label, "[]", "It was typed too early")
         app.buttons["boxClear"].tap()
@@ -316,6 +314,35 @@ final class KeyboardTests: XCTestCase {
         app.activate()
         if !app.wait(for: .runningForeground, timeout: 10) { app.activate() }
         expect("the message again") { self.shown(app) == self.shorter }
+    }
+
+    /// While the keyboard listens, nothing in its box can be tapped. Send would end the dictation, lose
+    /// the words and leave the microphone on.
+    func testTheBoxRestsWhileListening() {
+        let app = launch(["-game", "-listens", "-says", "the second part"])
+        let (chat, sent) = (app.staticTexts["gameChat"], app.staticTexts["gameSent"])
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        showSaywell(app)
+        app.buttons["tone-clean"].tap()
+        for letter in ["o", "k"] { press(letter, in: app) }
+        expect("two letters") { self.shown(app) == "Ok" }
+        let (mic, done) = (app.buttons["dictateMic"], app.buttons["Finish dictation"])
+        mic.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "It doesn't listen")
+        for name in ["boxMain", "boxPut", "boxCopy", "boxClear"] {
+            app.buttons[name].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        picture("box-7-listening")
+        XCTAssertTrue(done.exists, "It stopped listening")
+        XCTAssertEqual(shown(app), "Ok")
+        done.tap()
+        expect("both parts") { self.shown(app).lowercased().contains("ok the second part") }
+        XCTAssertEqual(chat.label, "[]", "It was typed too early")
+        XCTAssertFalse(sent.label.lowercased().contains("ok"), "It was sent: \(sent.label)")
+        mic.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "The microphone is dead")
+        done.tap()
+        expect("a third part") { self.shown(app).lowercased().components(separatedBy: "the second part").count == 3 }
     }
 
     /// A command with blanks: numbers for the ID, answers to choose from, and nothing is sent
