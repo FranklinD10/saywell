@@ -63,6 +63,16 @@ public struct BoxText: Codable, Equatable, Sendable {
         selected = ""
     }
 
+    /// Types words that were said, apart from the words around them. Returns what stands before the
+    /// cursor of it.
+    public mutating func insertWords(_ new: String) -> String {
+        var text = new
+        if let last = before.last, !last.isWhitespace { text = " " + text }
+        insert(text)
+        if let next = after.first, next.isLetter || next.isNumber, text.last?.isWhitespace == false { after = " " + after }
+        return text
+    }
+
     /// Deletes what is selected, or else what stands before the cursor. A blank goes as a whole.
     public mutating func deleteBackward() {
         guard selected.isEmpty else {

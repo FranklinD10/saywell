@@ -1155,6 +1155,9 @@ final class KeyboardViewController: UIInputViewController {
         var words = words
         // A full stop doesn't belong in a command, or behind a number.
         if isField, words.text.hasSuffix("."), !words.text.hasSuffix("..") { words.text.removeLast() }
+        if writesHere, let blank = box.selectedBlank, blank.wantsNumber, let digits = SpokenNumber.digits(in: words.text, for: blank.name) {
+            words.text = digits
+        }
         let typed = type(words.text)
         last = (words, TypedText(typed))
         setSwap(typed: typed, for: words)
@@ -1573,18 +1576,20 @@ final class KeyboardViewController: UIInputViewController {
     @discardableResult
     private func type(_ text: String) -> String {
         guard writesHere else { return typeInApp(text) }
-        var text = needsOneLine ? OneLine.flatten(text) : text
-        if let last = box.before.last, !last.isWhitespace { text = " " + text }
-        changeBox { $0.insert(text) }
+        var typed = needsOneLine ? OneLine.flatten(text) : text
+        changeBox { typed = $0.insertWords(typed) }
         returnRests = .now + 0.6
-        return text
+        return typed
     }
 
     @discardableResult
     private func typeInApp(_ text: String) -> String {
         let proxy = app
         var text = needsOneLine ? OneLine.flatten(text) : text
-        if !startsNewInApp, let last = proxy.documentContextBeforeInput?.last, !last.isWhitespace { text = " " + text }
+        // A command only works at the very start, so nothing goes in front of it.
+        if !startsNewInApp, !BoxText(text).isCommand, let last = proxy.documentContextBeforeInput?.last, !last.isWhitespace {
+            text = " " + text
+        }
         isUntouched = false
         proxy.insertText(text)
         if needsOneLine { returnRests = .now + 0.6 }
@@ -1859,7 +1864,7 @@ final class KeyboardViewController: UIInputViewController {
             if keyPad.shift == .once { keyPad.shift = .off }
             if keyPad.face != .letters, character == "'" { keyPad.face = .letters }
         case .space:
-            if lastKeyWasSpace, TypingRules.doubleSpaceMakesFullStop(before: before) {
+            if lastKeyWasSpace, !(writesHere && box.isCommand), TypingRules.doubleSpaceMakesFullStop(before: before) {
                 proxy.deleteBackward()
                 proxy.insertText(". ")
             } else if !correctWord(ending: " ") {

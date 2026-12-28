@@ -41,6 +41,21 @@ import Testing
         #expect(box.isEmpty)
     }
 
+    @Test func saidWordsStandApartFromTheOnesAroundThem() {
+        var box = BoxText("Hello world")
+        box.select(6, 6)
+        let first = box.insertWords("big")
+        #expect(first == "big")
+        #expect(box.text == "Hello big world")
+        #expect(box.before == "Hello big")
+        let second = box.insertWords("bad")
+        #expect(second == " bad")
+        #expect(box.text == "Hello big bad world")
+        box.select(0, 5)
+        _ = box.insertWords("Bye")
+        #expect(box.text == "Bye big bad world")
+    }
+
     @Test func aDoubleTapBesideAWordSelectsTheWord() {
         var box = BoxText("a , b")
         box.selectWord(at: 1)
