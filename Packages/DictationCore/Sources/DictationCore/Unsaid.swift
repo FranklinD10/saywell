@@ -10,6 +10,13 @@ public enum Unsaid {
         let said = Said(original)
         var text = answer.replacingOccurrences(of: "\r\n", with: "\n").trimmed
         if !said.has("subject") { text = text.changing(#"(?i)^subject:[^\n]*\n+"#, to: "") }
+        if text.contains(where: \.isPicture), !said.text.contains(where: \.isPicture) {
+            text = String(text.filter { !$0.isPicture }).changing(" {2,}", to: " ").changing(#" +(?=[.,!?\n]|$)"#, to: "").trimmed
+        }
+        if !said.agrees {
+            let rest = text.changing(#"(?i)^(?:certainly|of course|absolutely|sure(?: thing)?|understood|noted|very well)\s*[,.!:]\s+(?=\S)"#, to: "")
+            if rest != text { text = rest.prefix(1).uppercased() + rest.dropFirst() }
+        }
         text = withoutOpening(text, said: said)
         guard let closed = withoutClosing(text, said: said) else { return nil }
         text = closed
@@ -124,6 +131,11 @@ public enum Unsaid {
     private static let anyQuestions =
         #"(?i:(?:please |if you have any|should you have any)[^.!?\n]{0,60}(?:questions?|concerns?|hesitate|further (?:information|assistance))[^.!?\n]{0,60})"#
 
+    private static let offer =
+        #"(?i:(?:if (?:you need|there is|there's) (?:any|anything)[^.!?\n]{0,40})?(?:please )?(?:let me know|let us know|feel free to \w+|(?:do not|don['’]t) hesitate to \w+|contact (?:me|us)|reach out|get in touch)\b[^.!?\n]{0,70})"#
+    private static let apology =
+        #"(?i:(?:i|we) (?:sincerely |deeply |do )?(?:apologi[sz]e|am sorry|are sorry) for (?:any|the|this|your) (?:\w+ )?(?:inconvenience|delay|trouble|confusion)[^.!?\n]{0,50}|(?:sorry|(?:my |our )?apologies) for (?:any|the) (?:inconvenience|delay|trouble|confusion)[^.!?\n]{0,40})"#
+
     /// nil when a closing sentence holds something that was said in other words, so that it can
     /// neither stay nor go.
     private static func withoutClosing(_ start: String, said: Said) -> String? {
@@ -140,6 +152,7 @@ public enum Unsaid {
             }
             for (sentence, wasSaid) in [
                 (politeThanks, said.thanks || said.asksFor(text)), (lookingForward, said.longs), (anyQuestions, said.invitesAnswer),
+                (offer, said.asksToBeTold), (apology, said.isSorry),
             ] where !wasSaid {
                 guard let rest = dropping(sentence, from: text, said: said) else { return nil }
                 text = rest
@@ -155,15 +168,16 @@ public enum Unsaid {
         "question", "questions", "concern", "concerns", "thank", "thanks", "appreciate", "understanding", "time", "patience",
         "attention", "cooperation", "help", "support", "consideration", "prompt", "response", "look", "looking", "forward",
         "hearing", "hear", "seeing", "reply", "soon", "you", "your", "need", "require", "have", "reach", "out", "advance",
+        "anything", "any", "else", "ask", "touch", "sorry", "apologize", "apologise", "apologies", "inconvenience", "cause",
     ]
 
     /// Takes out the last sentence when it is this one and isn't the whole message. nil when it
     /// has words of the speaker in it.
     private static func dropping(_ sentence: String, from text: String, said: Said) -> String? {
         guard let parts = text.groups(like: before + sentence + #"[.!]?\s*$"#), let whole = parts[0] else { return text }
+        let rest = kept(of: text, before: whole.lowerBound)
         let own = TextStats.contentWords(String(text[whole])).filter { !closingWords.contains($0) && said.has($0) }
-        guard own.isEmpty else { return nil }
-        return kept(of: text, before: whole.lowerBound)
+        return rest == text || own.isEmpty ? rest : nil
     }
 
     /// Cuts a sign-off from the end. One that was said stays, without a name that wasn't.
@@ -211,6 +225,15 @@ private struct Said {
         has("question", "questions", "concern", "concerns", "hesitate")
             || (like(#"\b(?:call|ask|tell|text|message|contact|reach|let|inform) (?:me|us)\b"#) && has("if", "any", "anything", "problem", "problems"))
     }
+    /// "Tell me when you're there" is "Please let me know when you arrive".
+    var asksToBeTold: Bool {
+        has("know", "tell", "inform", "call", "ask", "text", "message", "contact", "reach", "update", "notify", "hear", "say", "holla", "ring", "send")
+    }
+    var isSorry: Bool { has("sorry", "apologize", "apologise", "apologies", "apology", "excuse", "forgive", "bad", "pardon") }
+    var agrees: Bool {
+        has("yes", "yeah", "yep", "yea", "ya", "yup", "sure", "ok", "okay", "course", "certainly", "absolutely", "alright", "right", "fine",
+            "cool", "deal", "problem", "understood", "noted", "understand", "copy", "got", "true", "exactly", "well")
+    }
     var asksHowYouAre: Bool { like(#"\bhow (?:are|r|is|have|you|u)\b (?:you|u|been|doing|everything|everybody|things|it|your|the)"#) }
     /// "Please be patient" is "Thank you for your patience".
     func asksFor(_ answer: String) -> Bool {
@@ -225,6 +248,11 @@ private struct Said {
         if opening.contains(where: ["hi", "hey", "hello", "dear", "greetings", "yo", "hiya", "sup"].contains) { return true }
         return zip(opening, opening.dropFirst()).contains { $0 == "good" && ["morning", "afternoon", "evening", "day"].contains($1) }
     }
+}
+
+extension Character {
+    /// An emoji, but not a digit or a sign that only can be drawn as one.
+    fileprivate var isPicture: Bool { unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F } }
 }
 
 extension String {

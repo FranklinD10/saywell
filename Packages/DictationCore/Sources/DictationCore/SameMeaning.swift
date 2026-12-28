@@ -11,7 +11,7 @@ enum SameMeaning {
         return !isRefusal(written, said: said) && !isAnswer(written, to: said)
             && deniesAlike(said: said, written: written)
             && numbersMatch(said: said, written: written, mayLeaveOut: mayLeaveOut)
-            && newNames(in: written, said: said).isEmpty
+            && newNames(in: written, said: said).isEmpty && !namesNewTime(written, said: said)
             && (mayLeaveOut || !isCutShort(written, said: said))
     }
 
@@ -42,6 +42,13 @@ enum SameMeaning {
         "absolutely", "definitely", "alright", "right", "fine", "cool", "deal", "correct",
     ]
 
+    /// A real question at the start: "when you come, call me" isn't one.
+    private static let question: String = {
+        let address = "hey|hi|hello|yo|ok|okay|so|um|uh|and|but|well|please|good|morning|afternoon|evening|bro|brother|man|sir|madam|boss|guys|dude|my|friend"
+        let verbs = "is|are|was|were|do|does|did|can|could|will|would|should|has|have|time|much|many|long|far|come|you|u|we|they"
+        return #"(?i)^\W*(?:(?:"# + address + #")\W+){0,4}(where|what|when|who|why|how|which)(?:'s|'re| (?:"# + verbs + #"))\b"#
+    }()
+
     /// "Where are you?" must come back as a question, and "Are you coming?" not as "Yes, I am."
     private static func isAnswer(_ written: String, to said: String) -> Bool {
         let own = TextStats.words(said)
@@ -49,10 +56,9 @@ enum SameMeaning {
         if let first = words.first, ["yes", "no", "yeah", "certainly", "absolutely"].contains(first), agreement.isDisjoint(with: own) {
             return true
         }
-        // Only a real question: "when you come, call me" isn't one, and "how are you" is a greeting.
-        let question =
-            #"(?i)^\W*(?:\w+\W+){0,3}?(where|what|when|who|why|how|which)(?:'s|'re| is| are| was| were| do| does| did| can| could| will| would| should| time| much| many| long| far| come)\b(?<!how are)(?<!how is)(?<!what's)"#
         guard !written.contains("?"), let asked = said.group(1, of: question)?.lowercased() else { return false }
+        // Asking how somebody is may turn into a good wish.
+        if said.matches(#"(?i)\bhow (?:are|r|is|was|have|you|u|do)\b|\bwhat'?s (?:up|good|going on)\b|\bwhen (?:you|u|we|they)\b"#) { return false }
         return !words.contains(asked) && !request.contains(where: words.contains)
     }
 
@@ -68,26 +74,81 @@ enum SameMeaning {
         "unclear", "incorrect", "wrong", "lack", "lacks", "lacking", "broken", "faulty", "malfunctioning", "absent", "away",
         "fail", "fails", "failed", "failing", "hardly", "barely", "stop", "stopped", "avoid", "refrain", "forbidden",
         "prohibited", "unless", "unfortunately", "regret", "late", "delayed", "unfinished", "incomplete", "missing", "false",
-        "rejected", "cancel", "cancelled", "canceled", "dislike", "rarely", "seldom", "still", "yet", "only", "out",
+        "rejected", "cancel", "cancelled", "canceled", "dislike", "rarely", "seldom", "still", "yet", "only", "out", "remains",
+        "unnecessary", "unacceptable", "unfair", "disagree", "empty", "closed", "miss", "missed",
     ]
-    /// Phrases with a "not" or a "no" that deny nothing, so they may come and go: "don't forget" is
-    /// "remember", and the "no" in "at five, no, six" belongs to a correction.
+    /// A "no" that denies nothing: the one in "at five, no, six" belongs to a correction.
     private static let idle = [
-        #"\bcan(?:'t|not|t| not) wait\b"#, #"\bwhy (?:don'?t|not)\b"#, #"\b(?:do not|don'?t) (?:hesitate|forget|worry|mind)\b"#,
-        #"\b(?:isn|aren|don|doesn|won|can|couldn|wouldn|didn)'?t (?:it|you|we|they|he|she)\b"#,
-        #"\bno (?:problem|doubt|later than|wait|worries|matter|objections?)\b"#, #"\b(?:if|or|whether or) not\b"#, #"\bnot only\b"#,
+        #"\bno (?:later than|wait)\b"#, #"\b(?:if|or|whether or) not\b"#, #"\bnot only\b"#,
         #"\bno,? (?=\d|(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|i mean|sorry|actually|make (?:it|that))\b)"#,
     ]
+    /// Phrases that can be said with a "not" and without one: "don't forget" is "remember", and
+    /// "why don't you come" is "would you like to come".
+    private static let either = [
+        #"\bcan(?:'t|not|t| not) wait\b"#, #"\bwhy (?:don'?t|not)\b"#, #"\b(?:do not|don'?t) (?:hesitate|forget|worry|mind)\b"#,
+        #"\b(?:isn|aren|don|doesn|won|can|couldn|wouldn|didn|haven|hasn|wasn)'?t (?:it|you|u|we|they|he|she|i)\b"#,
+        #"\bno (?:problem|doubt|worries|matter|objections?|need)\b"#,
+    ]
+    /// A "no" on its own, not one that belongs to the next word as in "no food".
+    private static let answeringNo: String = {
+        let next = "i|i'm|im|i'll|ill|i've|ive|it|it's|its|we|we're|you|u|he|she|they|the|a|this|that|that's|thats|these|those|at|on|in|to|my|your|our"
+            + "|is|are|was|do|don't|dont|did|didn't|didnt|can|can't|cant|will|won't|wont|not|never|just|let|lets|let's|make|please|sorry|wait|actually"
+            + "|thanks|thank|sir|madam|bro|brother|man|boss|dude|friend"
+        return #"\b(?:no|nah|nope)\b(?=\s*(?:[,.!?;:]|$)|\s+(?:"# + next + #")\b)"#
+    }()
+    /// Words that a "not" in front turns around, and what may stand in between: "don't be late".
+    private static let turnable: Set<String> = [
+        "late", "wrong", "fail", "failed", "stop", "stopped", "miss", "missed", "refuse", "broken", "alone", "without", "away",
+        "delayed", "cancel", "avoid", "lack", "impossible", "false",
+    ]
+    private static let between: Set<String> = [
+        "be", "to", "going", "gonna", "get", "being", "been", "so", "too", "very", "it", "me", "us", "you", "that", "this", "a", "the",
+        "ever", "have", "do", "want", "just", "let",
+    ]
+
+    private struct Denials {
+        var sure = 0
+        var near = 0
+        /// It starts with a "no" of its own.
+        var saysNo = false
+        var turned: Set<String> = []
+        let words: Set<String>
+
+        init(_ original: String) {
+            var text = idle.reduce(original.lowercased()) { $0.dropping($1) }
+            for phrase in either {
+                near += text.groups(0, of: phrase).count
+                text = text.dropping(phrase)
+            }
+            if let start = text.range(of: answeringNo, options: .regularExpression)?.lowerBound {
+                saysNo = TextStats.words(String(text[..<start])).count <= 2
+                text = text.dropping(answeringNo)
+            }
+            let all = TextStats.words(text)
+            words = Set(TextStats.words(original))
+            var used: Set<Int> = []
+            for index in all.indices where denials.contains(all[index]) || all[index] == "avoid" {
+                guard !used.contains(index), let next = all[(index + 1)...].firstIndex(where: { !between.contains($0) }), next - index < 7,
+                    turnable.contains(all[next])
+                else { continue }
+                turned.insert(all[next])
+                used.formUnion([index, next])
+            }
+            for index in all.indices where !used.contains(index) {
+                if denials.contains(all[index]) { sure += 1 } else if nearDenials.contains(all[index]) { near += 1 }
+            }
+        }
+    }
 
     private static func deniesAlike(said: String, written: String) -> Bool {
-        func count(_ text: String) -> (sure: Int, near: Int) {
-            let words = TextStats.words(idle.reduce(text.lowercased()) { $0.dropping($1) })
-            return (words.filter(denials.contains).count, words.filter(nearDenials.contains).count)
-        }
-        let (before, after) = (count(said), count(written))
+        let (before, after) = (Denials(said), Denials(written))
+        // "Don't be late" may become "be on time", but not "be late".
+        if before.turned.contains(where: { after.words.contains($0) && !after.turned.contains($0) }) { return false }
+        if after.turned.contains(where: { before.words.contains($0) && !before.turned.contains($0) }) { return false }
         // Everything that was denied is now so, or the other way round.
-        if before.sure > 0, after.sure == 0, after.near <= before.near { return false }
-        return !(after.sure > 0 && before.sure == 0 && before.near == 0)
+        if before.sure > 0, after.sure == 0 { return after.near > before.near || after.saysNo }
+        if after.sure > 0, before.sure == 0 { return before.near > 0 || before.saysNo || !before.turned.isEmpty }
+        return !(after.saysNo && !before.saysNo && before.sure == 0)
     }
 
     // MARK: Numbers
@@ -121,13 +182,13 @@ enum SameMeaning {
         private enum Last { case none, small, tens, big }
 
         init(_ text: String) {
+            if text.matches(#"(?i)\b(?:100|hundred) ?(?:percent\b|%)"#) { loose.insert(100) }
             var (total, part, last) = (0, 0, Last.none)
             func close(_ numbers: inout Numbers) {
                 if last != .none { numbers.add(total + part) }
                 (total, part, last) = (0, 0, .none)
             }
-            let joined = text.lowercased().replacing(#"(?<=\d),(?=\d{3}\b)"#, with: "")
-            for token in joined.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "'") }).map(String.init) {
+            for token in Self.evened(text).split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "'") }).map(String.init) {
                 if let digits = token.group(1, of: #"^(\d+)(?:k|am|pm|st|nd|rd|th|h|hrs?|mins?|kg|km|x|s|usd)?$"#) {
                     close(&self)
                     guard let value = Int(digits), digits.count < 10 else {
@@ -161,6 +222,28 @@ enum SameMeaning {
             close(&self)
         }
 
+        /// Different ways to write one number made the same: "1.5 million", "quarter to eight".
+        private static func evened(_ text: String) -> String {
+            var text = text.lowercased().replacing(#"(?<=\d),(?=\d{3}\b)"#, with: "")
+                .replacing(#"\b(?:100|(?:a |one )?hundred) ?(?:percent\b|%)"#, with: " ")
+            while let parts = text.pieces(of: #"\b(\d+)\.(\d+) ?(k|thousand|grand|m|mil|million)\b"#),
+                let value = Double("\(parts[1]).\(parts[2])")
+            {
+                text.replaceSubrange(parts.range, with: String(Int(min(1e15, value * (parts[3].hasPrefix("m") ? 1_000_000 : 1000)).rounded())))
+            }
+            // The time it is, as a clock shows it.
+            let hour = "(\\d{1,2}|" + small.keys.joined(separator: "|") + ")"
+            func number(_ word: String) -> Int { Int(word) ?? small[word] ?? 0 }
+            while let parts = text.pieces(of: #"\b(?:a )?(quarter|half|(?:\d{1,2}|five|ten|twenty) minutes?) (to|before|past|after) "# + hour + #"\b"#) {
+                let first = parts[1].split(separator: " ")[0]
+                let minutes = first == "quarter" ? 15 : (first == "half" ? 30 : (first == "twenty" ? 20 : number(String(first))))
+                let isBefore = parts[2] == "to" || parts[2] == "before"
+                let hour = isBefore ? (number(parts[3]) + 10) % 12 + 1 : number(parts[3])
+                text.replaceSubrange(parts.range, with: "\(hour):\(isBefore ? 60 - minutes : minutes)")
+            }
+            return text
+        }
+
         private mutating func add(_ value: Int) {
             digits += String(value)
             if value > 1 { sure.insert(value) }
@@ -181,7 +264,12 @@ enum SameMeaning {
     private static func newNames(in written: String, said: String) -> [String] {
         let own = TextStats.words(said)
         let titles: Set<String> = ["sir", "madam", "mr", "mrs", "ms", "dr", "mother", "father", "mom", "mum", "dad", "god"]
-        return written.groups(1, of: #"(?<=[a-z0-9,;] )([A-Z][a-z]+)"#).map { $0.lowercased() }.filter { name in
+        return written.groups(1, of: #"(?<=[a-z0-9,;] )([A-Z][a-z]+(?: (?:of )?[A-Z][a-z]+)*)"#).flatMap { name -> [String] in
+            let parts = name.split(separator: " ").map { $0.lowercased() }
+            // "The United States" for "the US".
+            if parts.count > 1, own.contains(parts.filter { $0 != "of" }.compactMap(\.first).map(String.init).joined()) { return [] }
+            return parts
+        }.filter { name in
             // "Hello, Could you": only an odd capital.
             guard !TextStats.contentWords(name).isEmpty else { return false }
             // "Saturday" for "sat" and "WhatsApp" for "whats app" were said.
@@ -189,10 +277,26 @@ enum SameMeaning {
         }
     }
 
+    private static let times: [Set<String>] = [
+        ["today"], ["tomorrow", "tmr", "tmrw", "tomorrows"], ["yesterday"], ["morning"], ["afternoon"],
+        ["tonight", "tonite", "evening", "night", "nite"],
+    ]
+
+    /// A day or a time of day that nobody mentioned: "at nine" doesn't say "9:00 AM".
+    private static func namesNewTime(_ written: String, said: String) -> Bool {
+        let (own, words) = (Set(TextStats.words(said)), Set(TextStats.words(written)))
+        if times.contains(where: { !$0.isDisjoint(with: words) && $0.isDisjoint(with: own) }) { return true }
+        let hour = #"(?i)(?:\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|thirty|o'?clock)) ?([ap])\.? ?m\b"#
+        let known = Set(said.groups(1, of: hour).map { $0.lowercased() })
+            .union(own.isDisjoint(with: ["afternoon", "evening", "night", "tonight", "tonite", "noon", "midday"]) ? [] : ["p"])
+            .union(own.isDisjoint(with: ["morning", "midnight", "early"]) ? [] : ["a"])
+        return written.groups(1, of: #"(?i)\d ?([ap])\.?m\b"#).contains { !known.contains($0.lowercased()) }
+    }
+
     /// Half of a long message is gone.
     private static func isCutShort(_ written: String, said: String) -> Bool {
-        let before = TextStats.words(said).count
-        return before >= 16 && TextStats.words(written).count * 2 < before
+        let before = TextStats.contentWords(said).count
+        return before >= 8 && TextStats.contentWords(written).count * 2 < before
     }
 }
 
@@ -210,4 +314,18 @@ extension String {
         }
     }
     fileprivate func group(_ number: Int, of pattern: String) -> String? { groups(number, of: pattern).first }
+
+    /// The first place that fits, with its groups.
+    fileprivate func pieces(of pattern: String) -> Pieces? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+            let match = regex.firstMatch(in: self, range: NSRange(startIndex..., in: self)), let range = Range(match.range, in: self)
+        else { return nil }
+        return Pieces(range: range, groups: (0..<match.numberOfRanges).map { Range(match.range(at: $0), in: self).map { String(self[$0]) } ?? "" })
+    }
+}
+
+private struct Pieces {
+    let range: Range<String.Index>
+    let groups: [String]
+    subscript(_ number: Int) -> String { groups[number] }
 }
