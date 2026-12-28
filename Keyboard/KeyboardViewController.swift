@@ -687,7 +687,7 @@ final class KeyboardViewController: UIInputViewController {
             lastSeenNote = .now
             try? link?.keyboardSeen(at: .now)
             if box != Self.unsent?.box ?? BoxText() { keepUnsent() }
-            if readsFreely { Task { [weak self] in await self?.lookAtTheClipboard() } }
+            if readsFreely { Task { [weak self] in await self?.lookAtTheClipboard(.opening) } }
         }
         if recordingHere {
             if mode == .recording, let startedAt = inKeyboard?.startedAt,
