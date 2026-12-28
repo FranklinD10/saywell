@@ -2089,7 +2089,7 @@ final class KeyboardViewController: UIInputViewController {
         let answers = offered
         if !answers.isEmpty {
             suggestionRow.addArrangedSubview(answerStrip)
-            answerStrip.show(answers)
+            answerStrip.show(answers, about: box.selectedBlank.map { "\($0.name):" })
             return
         }
         if rewriting != nil {
@@ -2222,7 +2222,9 @@ final class KeyboardViewController: UIInputViewController {
         grow.isHidden = busy || !isWide || shownSize.bigger == nil
         undo.isHidden = busy || (swappable == nil && !canBringBack)
         undo.accessibilityLabel = swappable == nil ? "Bring back the last message" : "Use my exact words"
-        toneBar.isHidden = !isWide || !canRewrite || isSearching
+        // The answers to a blank need the room, and no tone changes a blank.
+        let isFilling = writesHere && !busy && box.selectedBlank != nil
+        toneBar.isHidden = !isWide || !canRewrite || isSearching || isFilling
         let toneIsFixed = mode == .finishing || mode == .cleaning || rewriting != nil
         toneBar.show(tones, picked: (busy ? nextTone : nil) ?? waiting?.tone ?? tone, isEnabled: !toneIsFixed)
         done.isEnabled = mode == .recording || (mode == .waitingToRecord && recordingHere)

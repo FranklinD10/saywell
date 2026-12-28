@@ -100,7 +100,7 @@ jobs:
       - run: bash scripts/simulator.sh $TESTS
         env:
           TESTS: ${{ inputs.only }}
-      - run: grep -h "^NOTE" test.log
+      - run: grep -h "^NOTE" test.log || true
         if: always()
       - uses: actions/upload-artifact@v7
         if: always()

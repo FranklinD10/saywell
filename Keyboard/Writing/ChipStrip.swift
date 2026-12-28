@@ -5,11 +5,14 @@ final class ChipStrip: UIScrollView {
     var onPick: (Int) -> Void = { _ in }
     private let row = UIStackView()
     private var titles: [String] = []
+    private let label = UILabel()
 
     init() {
         super.init(frame: .zero)
         showsHorizontalScrollIndicator = false
         delaysContentTouches = false
+        label.font = .systemFont(ofSize: 15)
+        label.textColor = .secondaryLabel
         row.spacing = 6
         row.alignment = .center
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -27,15 +30,17 @@ final class ChipStrip: UIScrollView {
 
     override func touchesShouldCancel(in view: UIView) -> Bool { true }
 
-    func show(_ new: [String], picked: Int? = nil) {
-        if new != titles {
+    /// `about` says what they are for, in front of them.
+    func show(_ new: [String], picked: Int? = nil, about: String? = nil) {
+        if new != titles || about != label.text {
             titles = new
             row.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            label.text = about
+            if about != nil { row.addArrangedSubview(label) }
             for (index, title) in new.enumerated() { row.addArrangedSubview(chip(title, index)) }
             contentOffset = .zero
         }
-        for (index, view) in row.arrangedSubviews.enumerated() {
-            guard let button = view as? UIButton else { continue }
+        for (index, button) in row.arrangedSubviews.compactMap({ $0 as? UIButton }).enumerated() {
             button.configuration?.baseBackgroundColor = index == picked ? KeyPad.accent : .tertiarySystemFill
             button.configuration?.baseForegroundColor = index == picked ? .black : .label
             button.accessibilityTraits = index == picked ? [.button, .selected] : .button
