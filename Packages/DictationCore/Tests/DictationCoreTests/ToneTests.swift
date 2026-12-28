@@ -115,3 +115,19 @@ import Testing
         #expect(KeyMetrics.fitting(width: 844, screen: CGSize(width: 844, height: 390)) == .phone)
     }
 }
+
+@Suite struct QuickTidyTests {
+    /// Typed at once: the AI would only hand these back.
+    @Test(arguments: [
+        "I can't come to the meeting tonight.", "Where are you?", "Bring the car to the garage at 7.",
+        "OK, see you there!", "Hey, the shop is open. Come inside.",
+    ])
+    func aClearMessageNeedsNoAI(text: String) { #expect(QuickTidy.isEnough(text)) }
+
+    @Test(arguments: [
+        "i can't come tonight", "I was like very tired.", "Meet me at 7, no wait, 8.", "I have two points. First the car.",
+        "The the car is here.", "One. Two. Three things to do.", "", "Hello",
+        String(repeating: "Please bring the big red car to me ", count: 5) + ".",
+    ])
+    func anythingUnclearGoesToTheAI(text: String) { #expect(!QuickTidy.isEnough(text)) }
+}

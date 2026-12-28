@@ -53,6 +53,8 @@ public enum CleanupGuard {
         let raw = isList ? TextStats.withoutEnumerators(raw) : raw
         let cleanedWords = TextStats.words(cleaned)
         if cleanedWords.isEmpty { return .reject(.empty) }
+        // "[Name]" is one word too many, however long the message is.
+        if Unsaid.hasBlank(original, original: raw) { return .reject(.addedContent) }
 
         // Menu paths are `SpokenLayout`'s job, which writes them the same way every time. A
         // model that adds arrows of its own has turned a sentence into a path ("Go to General

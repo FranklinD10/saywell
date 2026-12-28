@@ -4,7 +4,7 @@ import XCTest
 /// rewrites in place of the AI. What it proves is that the right words land in the box.
 @MainActor
 final class KeyboardTests: XCTestCase {
-    private let formal = "Good evening. I am unable to attend the meeting tonight. Thank you."
+    private let formal = "Good evening, I am unable to attend the meeting tonight."
     private let shorter = "Can't come tonight, sorry."
     private let said = "um hey i cant come to the the meeting tonight sorry"
 

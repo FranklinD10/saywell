@@ -296,6 +296,7 @@ final class KeyboardViewController: UIInputViewController {
         inKeyboard = recorder
         recorder.onEvent = { [weak self] event in self?.handle(event) }
         MemoryLog.note("mic-tapped")
+        Rewriter.getReady(for: tone)
         recorder.start(dictionary: link?.readDictionary())
     }
 
@@ -364,6 +365,7 @@ final class KeyboardViewController: UIInputViewController {
         link?.clearStartRequest()
         try? link?.keyboardSeen(at: .now)
         turn = send(.start)
+        Rewriter.getReady(for: tone)
         preview.text = ""
         mode = .waitingToRecord
     }
@@ -473,10 +475,12 @@ final class KeyboardViewController: UIInputViewController {
         cleaning = Task { await tidyAndType(raw, id: id, recordedHereAt: recordedHereAt) }
     }
 
-    private func tidyAndType(_ raw: String, id: UUID, recordedHereAt: Date?) async {
-        let started = Date.now
-        // Without any model (Apple Intelligence off), and whenever an answer is rejected or
-        // late, the rules still take out stutters and the like.
+    /// Takes the stutters and filler sounds out by rule, which takes no time.
+    private func quicklyTidied(_ raw: String) async -> CleanupResult { await CleanupPipeline(cleaner: nil).run(raw) { _ in } }
+
+    /// Has the AI tidy the words. Without one (Apple Intelligence off), and whenever its answer is
+    /// rejected or late, the rules still take out stutters and the like.
+    private func tidied(_ raw: String) async -> (result: CleanupResult, by: String?) {
         let apple: (any Cleaner)? = AppleCleaner.isAvailable ? AppleCleaner() : nil
         let gemini: (any Cleaner)? = Brain.geminiClient
         let model = gemini ?? apple
@@ -488,35 +492,43 @@ final class KeyboardViewController: UIInputViewController {
                 self.preview.text = partial
             }
         }
-        MemoryLog.note("cleaned status=\(result.status.rawValue)")
-        guard !Task.isCancelled, mode == .cleaning else { return }
+        return (result, result.cleanedByRules ? RuleCleanup.name : (result.usedFallback ? apple?.name : model?.name))
+    }
 
-        var text = result.text
-        var note: String?
+    /// Asks the AI once at most: a tone tidies the words along the way, and a short, clear message
+    /// needs no AI at all.
+    private func tidyAndType(_ raw: String, id: UUID, recordedHereAt: Date?) async {
+        let started = Date.now
         let picked = tone
+        var result = await quicklyTidied(raw)
+        var cleaner: String? = RuleCleanup.name
+        var isTidied = true
+        var rewritten: String?
+        var note: String?
         if let style = picked.style, canRewrite {
             step = picked
             preview.text = result.text
             render()
             switch await Rewriter.rewrite(result.text, style: style, isTone: true) {
-            case .done(let rewritten, let remark):
-                text = rewritten
+            case .done(let answer, let remark):
+                rewritten = answer
                 note = remark
+                isTidied = QuickTidy.isEnough(result.text)
             case .failed(let why):
                 note = "\(why) Your own words were typed."
             }
-            MemoryLog.note("tone=\(picked.rawValue) \(note == nil ? "ok" : "noted")")
-            guard !Task.isCancelled, mode == .cleaning else { return }
+        } else if !QuickTidy.isEnough(result.text) {
+            (result, cleaner) = await tidied(raw)
         }
+        guard !Task.isCancelled, mode == .cleaning else { return }
+        let text = rewritten ?? result.text
+        let seconds = Date.now.timeIntervalSince(started)
+        MemoryLog.note(String(format: "typed tone=%@ by=%@ after=%.1fs%@", picked.rawValue, rewritten == nil ? cleaner ?? "-" : "ai", seconds, note == nil ? "" : " noted"))
         cleaning = nil
         let typed = type(text)
-        last = LastDictation(raw: raw, clean: result.text, typed: typed)
+        last = LastDictation(raw: raw, clean: result.text, isTidied: isTidied, typed: typed)
         setSwap(typed: typed, raw: raw, isSame: text == raw)
-        let outcome = LinkResult(
-            dictationID: id, run: result,
-            cleanerName: result.cleanedByRules
-                ? RuleCleanup.name : (result.usedFallback ? apple?.name : model?.name),
-            seconds: Date.now.timeIntervalSince(started))
+        let outcome = LinkResult(dictationID: id, run: result, cleanerName: cleaner, seconds: seconds)
         if let recordedHereAt {
             save(raw: raw, id: id, startedAt: recordedHereAt, result: outcome)
             recordingHere = false
@@ -624,7 +636,10 @@ final class KeyboardViewController: UIInputViewController {
         if case .notice = mode { mode = .idle }
         defer { render() }
         // While recording, the pick is simply used when the words are typed.
-        guard !isBusy else { return }
+        guard !isBusy else {
+            Rewriter.getReady(for: picked)
+            return
+        }
         if let selected = textDocumentProxy.selectedText,
             !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
@@ -637,11 +652,19 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         last = dictation
-        guard let style = picked.style else {
+        if let style = picked.style {
+            runRewrite(dictation.clean, style: style, isTone: true) { [weak self] result in self?.change(to: result) }
+        } else if dictation.isTidied {
             change(to: dictation.clean)
-            return
+        } else {
+            run { [weak self] in
+                guard let result = await self?.tidied(dictation.raw).result else { return .failed("") }
+                return .done(result.text, note: nil)
+            } apply: { [weak self] result in
+                self?.last = LastDictation(raw: dictation.raw, clean: result, typed: dictation.typed.text)
+                self?.change(to: result)
+            }
         }
-        runRewrite(dictation.clean, style: style, isTone: true) { [weak self] result in self?.change(to: result) }
     }
 
     /// Puts another version of the last dictation where it stands.
@@ -651,7 +674,7 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         let typed = replace(dictation.typed.text, with: text)
-        last = LastDictation(raw: dictation.raw, clean: dictation.clean, typed: typed)
+        last = LastDictation(raw: dictation.raw, clean: dictation.clean, isTidied: dictation.isTidied, typed: typed)
         setSwap(typed: typed, raw: dictation.raw, isSame: text == dictation.raw)
         updateTyping()
     }
@@ -825,11 +848,17 @@ final class KeyboardViewController: UIInputViewController {
     private func runRewrite(
         _ text: String, style: Rewrite.Style, isTone: Bool, apply: @escaping @MainActor (String) -> Void
     ) {
+        run({ await Rewriter.rewrite(text, style: style, isTone: isTone) }, apply: apply)
+    }
+
+    private func run(
+        _ work: @escaping @MainActor () async -> Rewriter.Outcome, apply: @escaping @MainActor (String) -> Void
+    ) {
         guard rewriting == nil else { return }
         typing.forgetCorrection()
         swappable = nil
         rewriting = Task { @MainActor [weak self] in
-            let outcome = await Rewriter.rewrite(text, style: style, isTone: isTone)
+            let outcome = await work()
             guard let self else { return }
             self.rewriting = nil
             guard !Task.isCancelled else { return }

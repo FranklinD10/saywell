@@ -98,6 +98,12 @@ final class GeminiClient: Cleaner {
         self.model = model
     }
 
+    /// Opens the line to Google while the speaker is still talking. Sends nothing they said.
+    func connect() {
+        guard let request = try? Gemini.greeting(key: key, model: model) else { return }
+        Self.session.dataTask(with: request).resume()
+    }
+
     func clean(_ raw: String, onPartial: @escaping @Sendable (String) -> Void) async throws -> String {
         try await ask(CleanupPrompt.instructionsWithExamples(for: .message), CleanupPrompt.user(raw))
     }

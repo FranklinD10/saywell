@@ -8,8 +8,7 @@ enum AppleRewriter {
 
     /// The model's answer, not yet checked.
     static func answer(to text: String, style: Rewrite.Style) async throws -> String {
-        // A fresh session each time, so nothing from an earlier rewrite carries over.
-        let session = LanguageModelSession(model: AppleCleaner.model, instructions: Rewrite.instructions(for: style))
+        let session = ReadySession.take(Rewrite.instructions(for: style))
         let options = GenerationOptions.steady(maxTokens: TextStats.words(text).count * 3 + 40)
         var latest = ""
         // Streamed so that it stops at once when it is cancelled or runs out of time.
@@ -28,7 +27,7 @@ enum Rewriter {
         case failed(String)
     }
 
-    static let timeLimit: Duration = .seconds(10)
+    static let timeLimit: Duration = .seconds(8)
 
     static var isAvailable: Bool {
         #if DEBUG
@@ -37,17 +36,31 @@ enum Rewriter {
         return Brain.geminiClient != nil || AppleRewriter.isAvailable
     }
 
+    /// Called when the speaker starts to talk, so that the AI is awake by the time they stop.
+    static func getReady(for tone: Tone) {
+        #if DEBUG
+            if Scripted.isOn { return }
+        #endif
+        if let gemini = Brain.geminiClient {
+            gemini.connect()
+        } else {
+            ReadySession.prepare(tone.style.map(Rewrite.instructions) ?? AppleCleaner.instructions)
+        }
+    }
+
     /// `isTone` is true when the speaker picked a tone for a dictation: text that already reads
     /// that way then comes back unchanged instead of counting as a failure.
     static func rewrite(_ text: String, style: Rewrite.Style, isTone: Bool) async -> Outcome {
-        #if DEBUG
-            if let scripted = Scripted.rewrite(text, style: style) { return .done(scripted, note: nil) }
-        #endif
         func fit(_ answer: String) -> String? {
             isTone
                 ? Rewrite.acceptTone(original: text, rewritten: answer, style: style)
                 : Rewrite.accept(original: text, rewritten: answer, style: style)
         }
+        #if DEBUG
+            if let scripted = Scripted.rewrite(text, style: style) {
+                return fit(scripted).map { .done($0, note: nil) } ?? .failed("The test's answer didn't fit.")
+            }
+        #endif
         var note: String?
         if let gemini = Brain.geminiClient {
             do {
@@ -90,7 +103,9 @@ enum Rewriter {
         static func rewrite(_ text: String, style: Rewrite.Style) -> String? {
             guard isOn else { return nil }
             return switch style {
-            case .formal: "Good evening.\n\nI am unable to attend the meeting tonight.\n\nThank you."
+            // With the blanks that a model likes to leave, which must never be typed.
+            case .formal:
+                "Good evening [Recipient's Name],\n\nI am unable to attend the meeting tonight.\n\nBest regards,\n[Your Name]"
             case .casual: "Hey, can't make it tonight, sorry!"
             case .shorter: "Can't come tonight, sorry."
             case .fix: nil

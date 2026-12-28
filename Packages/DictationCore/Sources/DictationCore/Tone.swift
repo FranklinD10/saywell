@@ -64,11 +64,14 @@ public struct LastDictation: Sendable, Equatable {
     public let raw: String
     /// The same words, tidied. Every tone is made from these, never from an earlier rewrite.
     public let clean: String
+    /// False when only the plain rules tidied them, because the speaker wanted another tone.
+    public let isTidied: Bool
     public var typed: TypedText
 
-    public init(raw: String, clean: String, typed: String) {
+    public init(raw: String, clean: String, isTidied: Bool = true, typed: String) {
         self.raw = raw
         self.clean = clean
+        self.isTidied = isTidied
         self.typed = TypedText(typed)
     }
 }

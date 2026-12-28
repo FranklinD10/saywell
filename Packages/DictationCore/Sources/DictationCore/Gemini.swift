@@ -74,6 +74,16 @@ public enum Gemini {
         return request
     }
 
+    /// Asks only for the model's description, which opens the connection for the real question.
+    public static func greeting(key: String, model: String) throws -> URLRequest {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(tidyModel(model))") else {
+            throw Problem.unknownModel
+        }
+        var request = URLRequest(url: url)
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        return request
+    }
+
     /// The text Gemini answered with.
     public static func read(_ data: Data, status: Int) throws -> String {
         switch status {

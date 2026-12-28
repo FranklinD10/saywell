@@ -1,7 +1,8 @@
 name: Build
 on:
   push:
-    branches: [main]
+    # A branch named logic/... only runs the quick tests.
+    branches: [main, "logic/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +18,7 @@ jobs:
       - run: swift test --package-path Packages/TypingModel 2>&1 | grep -vE "^\[|◇|✔ Test [^r]" ; exit ${PIPESTATUS[0]}
   ipa:
     name: Make the IPA (${{ matrix.mac }})
+    if: github.ref == 'refs/heads/main'
     # Built twice, because the newest Macs can keep a build waiting for a long time.
     strategy:
       fail-fast: false
@@ -41,6 +43,7 @@ jobs:
           path: Saywell.ipa
   keyboard:
     name: Try the keyboard on an iPad simulator (${{ matrix.part }})
+    if: github.ref == 'refs/heads/main'
     # Simulators hang on the Xcode 27 Macs for now, so this uses the steadier ones.
     runs-on: macos-26
     timeout-minutes: 25
