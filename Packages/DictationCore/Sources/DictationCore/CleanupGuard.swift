@@ -86,9 +86,11 @@ public enum CleanupGuard {
             }
             if kept < floor { return .reject(.lostContent) }
 
-            if !corrected, TextStats.negationCount(cleaned) < TextStats.negationCount(raw) {
-                return .reject(.lostContent)
+            // A self-correction may lose its own "no" ("at five, no, six"), but never a "not".
+            func denials(_ text: String) -> Int {
+                TextStats.words(text).filter { TextStats.negations.contains($0) && !(corrected && $0 == "no") }.count
             }
+            if denials(cleaned) < denials(raw) { return .reject(.lostContent) }
         }
         return .accept
     }

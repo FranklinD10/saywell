@@ -55,14 +55,23 @@ public enum TextStats {
 
     /// Words that signal the speaker took something back, so dropped words are expected.
     static let correctionMarkers: [[String]] = [
-        ["actually"], ["sorry"], ["rather"], ["wait"], ["i", "mean"], ["scratch", "that"],
+        ["actually"], ["rather"], ["wait"], ["i", "mean"], ["scratch", "that"],
     ]
 
     public static func hasCorrectionMarker(_ text: String) -> Bool {
         let all = words(text)
+        if all.indices.contains(where: { corrects(all, at: $0) }) { return true }
         return correctionMarkers.contains { marker in
             all.indices.contains { all[$0...].starts(with: marker) }
         }
+    }
+
+    /// "At five, sorry, six" corrects something. "I'm sorry" and "sorry about that" don't.
+    private static func corrects(_ words: [String], at index: Int) -> Bool {
+        guard words[index] == "sorry", index > 0, index + 1 < words.count else { return false }
+        return !["am", "so", "very", "really", "say", "says", "said", "be", "feel", "and", "but"].contains(words[index - 1])
+            && !["about", "for", "i", "but", "to", "that", "if", "we", "my", "sir", "bro", "boss", "man", "you", "guys", "it", "please"]
+                .contains(words[index + 1])
     }
 
     public static func negationCount(_ text: String) -> Int {

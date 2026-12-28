@@ -11,7 +11,8 @@ public enum Unsaid {
         var text = answer.replacingOccurrences(of: "\r\n", with: "\n").trimmed
         if !said.has("subject") { text = text.changing(#"(?i)^subject:[^\n]*\n+"#, to: "") }
         text = withoutOpening(text, said: said)
-        text = withoutClosing(text, said: said)
+        guard let closed = withoutClosing(text, said: said) else { return nil }
+        text = closed
         text = withoutBlankLines(text, said: said)
         guard !hasBlank(text, original: original), !TextStats.words(text).isEmpty else { return nil }
         // What the last thing taken out left hanging: "Hello," on its own.
@@ -60,12 +61,15 @@ public enum Unsaid {
     /// "Dear Sir or Madam,", "Hello [Name]!", "Good evening." Groups: greeting, addressee, mark.
     private static let greeting: String = {
         let word = "(?i:(dear|hi|hello|hey|greetings|good (?:morning|afternoon|evening|day)|to whom it may concern))"
-        let who = [
-            "(?i:sir(?: or |/)madam|sir|madam|there|all|everyone|team|colleagues?|friends?|folks)", blank,
-            name + #"(?:\s+"# + name + "){0,2}",
-        ]
-        return "^" + word + #"(?:\s+("# + who.joined(separator: "|") + #"))?\s*([,.!:;]|\n|$)\s*"#
+        let anyone = "(?i:" + addressees + ")|" + blank
+        let someone = name + #"(?:\s+"# + name + "){0,2}"
+        // "Good evening, sir." has a comma first. Before a name that would take in "Hello, Certainly."
+        let gap = #"(?:\s*,\s*(?=(?:"# + anyone + #")\s*(?:[,.!:;]|\n|$))|\s+)"#
+        return "^" + word + "(?:" + gap + "(" + anyone + "|" + someone + #"))?\s*([,.!:;]|\n|$)\s*"#
     }()
+    private static let addressees =
+        "sir(?: or |/)madam|ladies and gentlemen|sir|madam|there|all|everyone|everybody|team|colleagues?|folks|guys|man|bro|dude|buddy|mate|boss|chief|sis|dear"
+        + "|(?:my )?(?:friends?|brothers?|sisters?)"
     private static let wellWishing =
         #"(?i)^i (?:hope|trust) (?:(?:this|my) ?(?:message|email|note|letter|text)? ?finds you|you are|you're|all is|everything is)(?: \w+)? (?:well|good|great|fine)[^.!?\n]{0,30}[.!?]\s*"#
 
@@ -81,9 +85,12 @@ public enum Unsaid {
                     let isStiff = ["dear", "to whom it may concern"].contains(start[word].lowercased())
                     hello = (isStiff ? "Hello" : String(start[word])) + String(start[who.upperBound..<whole.upperBound])
                 }
+            } else if let who = parts[2], !TextStats.words(text).isEmpty, blanks(in: String(start[who]), said: said).isEmpty, said.hasAll(String(start[who])) {
+                // Only the person was said, as in "sir the car is ready".
+                hello = start[who].prefix(1).uppercased() + start[who].dropFirst() + ". "
             }
         }
-        if !said.has("hope", "trust") { text = text.changing(wellWishing, to: "") }
+        if !said.has("hope", "trust"), !said.asksHowYouAre { text = text.changing(wellWishing, to: "") }
         // The sentence that now comes first gets its capital.
         if hello.isEmpty, text != start { text = text.prefix(1).uppercased() + text.dropFirst() }
         return (hello + text).trimmed
@@ -117,7 +124,9 @@ public enum Unsaid {
     private static let anyQuestions =
         #"(?i:(?:please |if you have any|should you have any)[^.!?\n]{0,60}(?:questions?|concerns?|hesitate|further (?:information|assistance))[^.!?\n]{0,60})"#
 
-    private static func withoutClosing(_ start: String, said: Said) -> String {
+    /// nil when a closing sentence holds something that was said in other words, so that it can
+    /// neither stay nor go.
+    private static func withoutClosing(_ start: String, said: Said) -> String? {
         var text = start
         // Several can follow each other: "Thank you for your time. Best regards, [Your Name]".
         for _ in 0..<4 {
@@ -129,17 +138,31 @@ public enum Unsaid {
             if let parts = text.groups(like: before + "(" + thanks + ")" + signedEnd), let whole = parts[0] {
                 text = cut(text, from: whole.lowerBound, wasSaid: said.thanks, signed: parts[2], said: said)
             }
-            if !said.thanks { text = dropping(politeThanks, from: text) }
-            if !said.has("forward") { text = dropping(lookingForward, from: text) }
-            if !said.has("question", "questions", "concern", "concerns", "hesitate") { text = dropping(anyQuestions, from: text) }
+            for (sentence, wasSaid) in [
+                (politeThanks, said.thanks || said.asksFor(text)), (lookingForward, said.longs), (anyQuestions, said.invitesAnswer),
+            ] where !wasSaid {
+                guard let rest = dropping(sentence, from: text, said: said) else { return nil }
+                text = rest
+            }
             if text.count == length { break }
         }
         return text
     }
 
-    /// Takes out the last sentence when it is this one and isn't the whole message.
-    private static func dropping(_ sentence: String, from text: String) -> String {
+    /// Words of the usual closings themselves. Any other word in one came from somewhere.
+    private static let closingWords: Set<String> = [
+        "please", "let", "me", "us", "know", "feel", "free", "contact", "hesitate", "further", "information", "assistance",
+        "question", "questions", "concern", "concerns", "thank", "thanks", "appreciate", "understanding", "time", "patience",
+        "attention", "cooperation", "help", "support", "consideration", "prompt", "response", "look", "looking", "forward",
+        "hearing", "hear", "seeing", "reply", "soon", "you", "your", "need", "require", "have", "reach", "out", "advance",
+    ]
+
+    /// Takes out the last sentence when it is this one and isn't the whole message. nil when it
+    /// has words of the speaker in it.
+    private static func dropping(_ sentence: String, from text: String, said: Said) -> String? {
         guard let parts = text.groups(like: before + sentence + #"[.!]?\s*$"#), let whole = parts[0] else { return text }
+        let own = TextStats.contentWords(String(text[whole])).filter { !closingWords.contains($0) && said.has($0) }
+        guard own.isEmpty else { return nil }
         return kept(of: text, before: whole.lowerBound)
     }
 
@@ -166,7 +189,7 @@ private struct Said {
     private let opening: [String]
 
     init(_ original: String) {
-        text = original.lowercased()
+        text = original.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
         let all = TextStats.words(original)
         words = Set(all)
         opening = Array(all.prefix(6))
@@ -179,7 +202,26 @@ private struct Said {
     }
 
     var thanks: Bool { has("thank", "thanks", "thankful", "appreciate", "grateful", "thx", "ty") }
+    /// "Can't wait to see you" is "I look forward to seeing you".
+    var longs: Bool {
+        has("forward") || like(#"\bcan(?:'t|not|t| not) wait\b|\b(?:see|meet) (?:you|u|ya)\b|\bhear(?:ing)? (?:back )?from (?:you|u)\b"#)
+    }
+    /// "Call me if there is a problem" is "Please do not hesitate to call me if there is any problem".
+    var invitesAnswer: Bool {
+        has("question", "questions", "concern", "concerns", "hesitate")
+            || (like(#"\b(?:call|ask|tell|text|message|contact|reach|let|inform) (?:me|us)\b"#) && has("if", "any", "anything", "problem", "problems"))
+    }
+    var asksHowYouAre: Bool { like(#"\bhow (?:are|r|is|have|you|u)\b (?:you|u|been|doing|everything|everybody|things|it|your|the)"#) }
+    /// "Please be patient" is "Thank you for your patience".
+    func asksFor(_ answer: String) -> Bool {
+        let answer = answer.lowercased()
+        return has("please", "pls", "plz") && ["patien", "understand", "help", "support", "cooperat", "attention"].contains { answer.contains($0) && text.contains($0) }
+    }
+
+    private func like(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+
     var greets: Bool {
+        if let first = opening.first, ["morning", "afternoon", "evening", "gm"].contains(first) { return true }
         if opening.contains(where: ["hi", "hey", "hello", "dear", "greetings", "yo", "hiya", "sup"].contains) { return true }
         return zip(opening, opening.dropFirst()).contains { $0 == "good" && ["morning", "afternoon", "evening", "day"].contains($1) }
     }

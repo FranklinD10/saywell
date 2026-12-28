@@ -22,6 +22,11 @@ import Testing
         ("the car is ready", "The car is ready. Please let me know if you have any questions.", "The car is ready."),
         ("thanks for the ride", "Thank you for the ride, [Name].", "Thank you for the ride."),
         ("thanks bro the car is good", "The car is good. Thank you,\n[Your Name]", "The car is good. Thank you."),
+        ("i cant come tonight", "Good evening, sir. I cannot come tonight.", "I cannot come tonight."),
+        ("i am unable to attend the meeting", "Hey guys, I can't make the meeting.", "I can't make the meeting."),
+        ("morning everyone the car is ready", "Good morning, everyone. The car is ready.", "Good morning, everyone. The car is ready."),
+        ("sir the car is ready", "Good evening, sir. The car is ready.", "Sir. The car is ready."),
+        ("i will see the boss tomorrow", "I will see the boss tomorrow. I look forward to hearing from you.", "I will see the boss tomorrow."),
     ])
     func whatWasNotSaidIsTakenOut(said: String, answer: String, wanted: String) {
         #expect(Unsaid.strip(answer, original: said) == wanted)
@@ -54,9 +59,19 @@ import Testing
         ("hey sure", "Hello, Certainly."),
         ("thanks see you tomorrow", "Thank you. Goodbye."),
         ("ok thanks man", "Got it. Cheers!"),
+        ("the food is ready cant wait to see you", "The food is ready. I look forward to seeing you."),
+        ("the car is outside call me if there is any problem",
+            "The car is outside. Please do not hesitate to call me if there is any problem."),
+        ("im on my way please be patient", "I am on my way. Thank you for your patience."),
+        ("hello how are you i need the car", "Hello, I hope you are well. I need the car."),
     ])
     func whatWasSaidStays(said: String, answer: String) {
         #expect(Unsaid.strip(answer, original: said) == answer)
+    }
+
+    /// The closing holds something of the message, so it can't just be cut off.
+    @Test func aClosingWithTheMessageInItIsRefused() {
+        #expect(Unsaid.strip("The shop is open. I look forward to the delivery of the boxes.", original: "the shop is open i want the boxes") == nil)
     }
 
     @Test func aLoneGreetingEndsProperly() {

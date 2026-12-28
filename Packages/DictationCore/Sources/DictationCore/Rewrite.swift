@@ -97,7 +97,7 @@ public enum Rewrite {
         guard !text.isEmpty, text != original.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         let before = TextStats.words(original).count
         let after = TextStats.words(text).count
-        guard after <= before * 2 + 12 else { return nil }
+        guard after <= before * 2 + 12, SameMeaning.isKept(said: original, written: text, mayLeaveOut: style == .shorter) else { return nil }
         if style == .shorter, after >= before { return nil }
         return text
     }
