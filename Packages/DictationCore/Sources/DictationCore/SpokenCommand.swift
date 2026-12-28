@@ -19,10 +19,19 @@ public struct SpokenCommand: Equatable, Sendable {
     public static func find(in heard: String, own: [OwnTone] = []) -> SpokenCommand? {
         guard var found = last(in: heard, own: own) else { return nil }
         // "Make it casual. No, make it formal." The last one counts, and none of them is typed.
-        while !found.rest.isEmpty, let earlier = last(in: found.rest, own: own) {
+        while !found.rest.isEmpty, let earlier = last(in: found.rest, own: own) ?? last(in: withoutDoubt(found.rest), own: own) {
             found = SpokenCommand(order: found.order, rest: earlier.rest)
         }
         return found
+    }
+
+    /// "… make it casual, no wait" without the "no wait".
+    private static func withoutDoubt(_ rest: String) -> String {
+        let words = words(of: rest)
+        guard let last = words.lastIndex(where: { !["no", "wait", "sorry", "actually", "or", "rather", "and", "then"].contains($0.text) }),
+            last + 1 < words.count
+        else { return rest }
+        return String(rest[..<words[last + 1].start])
     }
 
     // MARK: Finding it
@@ -51,7 +60,7 @@ public struct SpokenCommand: Equatable, Sendable {
         for start in max(0, words.count - 12)..<max(words.count, 0) {
             guard let order = order(of: words[start...].map(\.text)[...], isAlone: start == 0, own: own) else { continue }
             // "We need to make it formal" is a sentence of its own.
-            if start > 0, !words[start - 1].isLast, leadsOn.contains(words[start - 1].text) { return nil }
+            if start > 0, !words[start - 1].isLast, leadsOn(words[..<start].suffix(2).map(\.text)) { return nil }
             var rest = String(heard[..<words[start].start])
             while let end = rest.last, end.isWhitespace || ",;:-\u{2013}\u{2014}".contains(end) { rest.removeLast() }
             if words[..<start].allSatisfy({ TextStats.fillers.contains($0.text) || $0.text == "no" }) { rest = "" }
@@ -60,12 +69,24 @@ public struct SpokenCommand: Equatable, Sendable {
         return nil
     }
 
-    /// Words that make what comes after them part of the same sentence.
-    private static let leadsOn: Set<String> = [
-        "to", "i", "we", "you", "he", "she", "they", "who", "that", "which", "not", "don't", "dont", "never", "can", "could", "can't", "cant",
-        "cannot", "will", "would", "won't", "wont", "should", "must", "may", "might", "let", "lets", "let's", "me", "him", "her", "them",
-        "us", "help", "always", "didn't", "doesn't", "gonna", "gotta", "wanna", "did", "does", "do", "i'll", "we'll", "you'll", "he'll",
-        "she'll", "they'll", "i'd", "we'd", "you'd", "how", "if", "when", "why", "people", "everybody", "someone",
+    /// True when the words before "make it formal" make it part of their own sentence.
+    private static func leadsOn(_ before: [String]) -> Bool {
+        guard let last = before.last else { return false }
+        // "Can you make it formal" and "help me make it formal" go on. "Where are you" and "call me" end there.
+        if ["you", "me", "him", "her", "them", "us"].contains(last) { return before.count < 2 || asks.contains(before[0]) }
+        return goesOn.contains(last)
+    }
+
+    private static let asks: Set<String> = [
+        "can", "could", "will", "would", "should", "do", "did", "if", "when", "hope", "think", "once", "before", "after", "unless", "because", "that",
+        "sure", "want", "need", "may", "might", "must", "how", "why", "so", "and", "but", "help", "let", "make", "have", "see", "saw", "watch", "ask",
+        "asked", "tell", "told", "get", "helped", "please",
+    ]
+    private static let goesOn: Set<String> = [
+        "to", "i", "we", "he", "she", "they", "who", "that", "which", "not", "don't", "dont", "never", "can", "could", "can't", "cant", "cannot",
+        "will", "would", "won't", "wont", "should", "must", "may", "might", "let", "lets", "let's", "help", "always", "didn't", "doesn't", "gonna",
+        "gotta", "wanna", "did", "does", "do", "i'll", "we'll", "you'll", "he'll", "she'll", "they'll", "i'd", "we'd", "you'd", "how", "if", "when",
+        "why", "people", "everybody", "someone",
     ]
 
     // MARK: Understanding it
@@ -106,7 +127,7 @@ public struct SpokenCommand: Equatable, Sendable {
             return .tone(tone)
         }
         if ["make", "turn", "change", "put", "write", "say"].contains(first) {
-            guard let object = (1...3).first(where: { after.count > $0 && objects.contains(after.prefix($0).joined(separator: " ")) }) else { return nil }
+            guard let object = (1...3).last(where: { after.count > $0 && objects.contains(after.prefix($0).joined(separator: " ")) }) else { return nil }
             return called(after.dropFirst(object), isSure: isSure, own: own).map(Order.tone)
         }
         // "In a formal tone, please" and "Saywell, formal".
@@ -137,7 +158,7 @@ public struct SpokenCommand: Equatable, Sendable {
     private static func tone(_ words: ArraySlice<String>, isSure: Bool, own: [OwnTone]) -> Tone? {
         let said = words.joined(separator: " ")
         let names = own.map { (name: self.words(of: $0.name).map(\.text).joined(separator: " "), tone: Tone.own($0)) }.filter { !$0.name.isEmpty }
-        if let mine = names.first(where: { $0.name == said }) { return mine.tone }
+        if let mine = names.first(where: { $0.name == said }) ?? names.first(where: { $0.name + "s" == said || $0.name == said + "s" }) { return mine.tone }
         switch said {
         case "formal", "formally", "polite", "professional", "less casual": return .formal
         case "casual", "casually", "friendly", "friendlier", "informal", "less formal": return .casual

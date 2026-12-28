@@ -19,6 +19,10 @@ import Testing
         ("the car is dirty say well clean it up", "the car is dirty", .clean),
         ("We meet at 5. Saywell, make it short.", "We meet at 5.", .shorter),
         ("bring the car saywell formal", "bring the car", .formal),
+        ("i will call you make it formal", "i will call you", .formal),
+        ("come and get me make it casual", "come and get me", .casual),
+        ("i am coming make it casual no wait make it shorter", "i am coming", .shorter),
+        ("i said no make it formal", "i said no", .formal),
     ])
     func atTheEnd(heard: String, rest: String, tone: Tone) {
         #expect(SpokenCommand.find(in: heard) == SpokenCommand(order: .tone(tone), rest: rest))
@@ -38,6 +42,7 @@ import Testing
         "Clean it up.", "The meeting is at five. Make it short.", "i will make it", "make it five thousand", "make it two", "can you make it tonight", "he was formal",
         "i hope you make it", "make it work", "make it warm", "make it firm", "it was a formal party", "the dress code is casual", "formal", "Casual.", "never mind",
         "forget it", "delete that", "cancel it", "you can scratch that", "those were my exact words", "tell them how to make it formal", "say it", "write it down",
+        "i hope you make it formal", "you make it formal", "tell him make it formal", "please make it for me", "make it formula one",
         "turn it off", "put it in the car", "change it", "make this quick", "you say well done to him", "let's make it official", "", "   ", "!",
     ])
     func messagesStayWhole(heard: String) {
