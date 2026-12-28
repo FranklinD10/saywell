@@ -90,9 +90,11 @@ final class KeyboardViewController: UIInputViewController {
         get { UserDefaults.standard.object(forKey: "clipboardCount") as? Int }
         set { UserDefaults.standard.set(newValue, forKey: "clipboardCount") }
     }
+    /// The message is on its way into the app, and its Return comes a moment later.
+    private var isSending = false { didSet { if isSending != oldValue { render() } } }
     /// Whether iOS lets the keyboard read what other apps copied without asking the user each time.
     private var readsFreely = UserDefaults.standard.bool(forKey: "readsFreely")
-    private var isReadingClipboard = false
+    private var readingClipboard: Task<String?, Never>?
     /// The first tap on Clear asks, the second one does it.
     private var asksToClear = false
 
@@ -292,6 +294,7 @@ final class KeyboardViewController: UIInputViewController {
         if let unsent = DictateLink.place.readUnsent() {
             Self.unsent = unsent
             (box, gone) = Date.now.timeIntervalSince(unsent.at) < Self.unsentLasts ? (unsent.box, unsent.gone) : (BoxText(), nil)
+            isBorrowed = unsent.isBorrowed && !box.isEmpty
         }
         lookAtTheApp()
         isUntouched = true
@@ -310,7 +313,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         refresh()
         updateTyping()
-        Task { [weak self] in await self?.lookAtTheClipboard() }
+        Task { [weak self] in await self?.lookAtTheClipboard(.opening) }
     }
 
     /// Loads the hidden page that records, so that the first tap on the mic doesn't have to wait for
@@ -1115,7 +1118,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Every change of the box goes through here, so that it always shows what is in it.
     private func changeBox(_ change: (inout BoxText) -> Void) {
+        let hadText = !box.isEmpty
         change(&box)
+        if hadText, box.isEmpty { emptiedAt = .now }
         for answer in box.takeAnswers() { remember(answer) }
         showBox()
     }
@@ -1138,6 +1143,9 @@ final class KeyboardViewController: UIInputViewController {
         if box.selectedBlank != nil, box.selectedBlank != before { showKeysForBlank() }
         updateTyping()
     }
+
+    /// True for a command, and while a blank is open. An AI could change what has to stay.
+    private var staysAsItIs: Bool { writesHere && (box.isCommand || !box.blanks.isEmpty) }
 
     /// True while a blank is filled in or a command is written. A word or a number for those is
     /// typed as it was heard.
@@ -1168,6 +1176,7 @@ final class KeyboardViewController: UIInputViewController {
     private func fillBox(with words: Draft) {
         let text = needsOneLine ? OneLine.flatten(words.text) : words.text
         changeBox { $0.replaceAll(with: text) }
+        returnRests = .now + 0.6
         last = (words, TypedText(text))
         setSwap(typed: text, for: words)
         watch = CorrectionWatch(typed: text, heard: words.raw, swapped: words.swapped)
@@ -1198,22 +1207,22 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Types the message into the app, and presses Return there if it is to be sent.
     private func deliver(sends: Bool) {
-        let text = box.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard box.text.contains(where: { !$0.isWhitespace }) else { return }
         followCorrections()
         learnFromCorrections()
-        gone = box
-        box = BoxText()
+        let whole = box
+        let text = box.takeMessage(byLine: needsOneLine)
+        gone = box.isEmpty ? whole : BoxText(text)
         forgetTyped()
         mode = .idle
         typeInApp(text)
         if emojiMode == .off { keyPad.face = .letters }
-        isBorrowed = false
+        if box.isEmpty { isBorrowed = false }
         lookAtTheApp()
         updateTyping()
+        if !box.isEmpty { flash("The next command is ready.") }
         // A second tap must not land on what is there now.
-        let surfaces: [UIView] = [keyPad, boxView]
-        for surface in surfaces { surface.isUserInteractionEnabled = false }
+        isSending = true
         Task { [weak self] in
             if sends {
                 // A game gets the words first, and Return in its next picture.
@@ -1222,7 +1231,7 @@ final class KeyboardViewController: UIInputViewController {
                 if let self, self.timer != nil { self.pressReturn() }
             }
             try? await Task.sleep(for: .milliseconds(300))
-            for surface in surfaces { surface.isUserInteractionEnabled = true }
+            self?.isSending = false
         }
     }
 
@@ -1258,7 +1267,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func keepUnsent() {
         guard box != Self.unsent?.box ?? BoxText() || gone != Self.unsent?.gone else { return }
-        let unsent = KeyboardLink.Unsent(box: box, gone: gone, at: .now)
+        let unsent = KeyboardLink.Unsent(box: box, gone: gone, at: .now, isBorrowed: isBorrowed)
         Self.unsent = unsent
         try? DictateLink.place.writeUnsent(unsent)
     }
@@ -1310,6 +1319,8 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Shows a note that goes away by itself.
     private func flash(_ text: String) {
+        // A note would end a dictation.
+        guard !isBusy else { return }
         mode = .notice(text)
         let since = modeSince
         Task { [weak self] in
@@ -1338,7 +1349,7 @@ final class KeyboardViewController: UIInputViewController {
             flash("There is nothing to copy yet.")
             return
         }
-        keep(words)
+        changeClips { $0.add(words, at: .now) }
         guard canReachApp else {
             flash("Copied for this keyboard. For other apps, turn on Allow Full Access.")
             return
@@ -1352,12 +1363,14 @@ final class KeyboardViewController: UIInputViewController {
 
     private func pasteText() {
         Task { [weak self] in
-            await self?.lookAtTheClipboard(isAsked: true)
             guard let self else { return }
-            if let text = self.clips.newest?.text {
+            let text = self.canReachApp ? await self.lookAtTheClipboard(.pasting) : DictateLink.place.readClips().newest?.text
+            // iOS may have asked first, and somebody may be speaking by now.
+            guard !self.isBusy else { return }
+            if let text {
                 self.paste(text)
             } else if self.canReachApp {
-                self.flash("There is nothing to paste yet.")
+                self.flash("No text to paste. Older ones are under Clipboard.")
             } else {
                 self.mode = .notice(Self.needsAccess)
             }
@@ -1374,29 +1387,43 @@ final class KeyboardViewController: UIInputViewController {
         updateTyping()
     }
 
-    /// Adds what was copied in another app. iOS may ask the user about that first, so the keyboard
-    /// only does it by itself once iOS has shown that it doesn't.
-    private func lookAtTheClipboard(isAsked: Bool = false) async {
-        guard canReachApp, isAsked || readsFreely, !isReadingClipboard else { return }
-        isReadingClipboard = true
-        defer { isReadingClipboard = false }
+    private enum Look { case opening, listing, pasting }
+
+    /// The text on the iPad's clipboard, which goes into the list when it is new. iOS may ask the user
+    /// first, so the keyboard only looks by itself once iOS has shown that it doesn't.
+    @discardableResult
+    private func lookAtTheClipboard(_ look: Look) async -> String? {
+        guard canReachApp, look != .opening || readsFreely else { return nil }
+        // Asking twice at the same time would ask the user twice.
+        if let readingClipboard { return await readingClipboard.value }
+        let reading = Task { await readTheClipboard(again: look == .pasting) }
+        readingClipboard = reading
+        defer { readingClipboard = nil }
+        return await reading.value
+    }
+
+    private func readTheClipboard(again: Bool) async -> String? {
         let count = await SystemClipboard.count()
-        guard count != clipboardCount else { return }
+        let isNew = count != clipboardCount
+        if !isNew {
+            if let known = DictateLink.place.readClips().current { return known.text }
+            // It is not in the list, or no longer. It only comes from the clipboard again to be pasted.
+            guard again else { return nil }
+        }
         let (text, wasFree) = await SystemClipboard.read()
         clipboardCount = count
         if text != nil || !wasFree, wasFree != readsFreely {
             readsFreely = wasFree
             UserDefaults.standard.set(wasFree, forKey: "readsFreely")
         }
-        if let text { keep(text) }
+        if isNew { changeClips { if let text { $0.add(text, at: .now) } else { $0.loseCurrent() } } }
+        return text
     }
 
-    private func keep(_ text: String) {
-        guard clips.add(text, at: .now) else { return }
-        saveClips()
-    }
-
-    private func saveClips() {
+    /// Changes the list as it is now: the keyboard in another app may have added something.
+    private func changeClips(_ change: (inout Clips) -> Void) {
+        clips = DictateLink.place.readClips()
+        change(&clips)
         try? DictateLink.place.writeClips(clips)
         if openPanel == .clips { showPanel() }
     }
@@ -1426,10 +1453,10 @@ final class KeyboardViewController: UIInputViewController {
     private func toggle(_ panel: OpenPanel) {
         guard !isBusy else { return }
         // The app may have changed them since.
-        if panel == .macros { macros = MacroShelf.read() }
+        if panel == .macros { macros = MacroShelf.read() } else { clips = DictateLink.place.readClips() }
         openPanel = openPanel == panel ? nil : panel
         guard openPanel == .clips else { return }
-        Task { [weak self] in await self?.lookAtTheClipboard(isAsked: true) }
+        Task { [weak self] in await self?.lookAtTheClipboard(.listing) }
     }
 
     private func makeCards() -> CardPanel {
@@ -1449,12 +1476,10 @@ final class KeyboardViewController: UIInputViewController {
             }
         }
         cards.onPin = { [weak self] id in
-            self?.clips.pin(id)
-            self?.saveClips()
+            self?.changeClips { $0.pin(id) }
         }
         cards.onDelete = { [weak self] id in
-            self?.clips.remove(id)
-            self?.saveClips()
+            self?.changeClips { $0.remove(id) }
         }
         cards.onAction = { [weak self] in self?.panelAction() }
         fill(keysView, with: cards)
@@ -1466,14 +1491,14 @@ final class KeyboardViewController: UIInputViewController {
         if openPanel == .macros {
             // The message becomes a macro. The app is the place to name it.
             guard let macro = Macro(text: box.text).ready else { return }
+            macros = MacroShelf.read()
             macros.macros.append(macro)
             try? DictateLink.place.writeMacros(macros)
             openPanel = nil
             flash("Saved. Name it in Saywell, Settings, Macros.")
         } else if asksToClear {
-            clips.clear()
             asksToClear = false
-            saveClips()
+            changeClips { $0.clear() }
         } else {
             asksToClear = true
             showPanel()
@@ -1656,7 +1681,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Changes the text that is selected, or else the last dictation where it stands. That works
     /// without selecting anything, which games don't allow. False when there is nothing to change.
     private func changeInBox(to picked: Tone) -> Bool {
-        if writesHere, box.isCommand || !box.blanks.isEmpty {
+        if staysAsItIs {
             flash(box.isCommand ? "A command stays as it is." : "Fill in the blanks first.")
             return true
         }
@@ -1832,6 +1857,9 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         if key == .ret, Date.now < returnRests { return }
+        // Not into a message that is on its way or still being rewritten.
+        if isSending, [.ret, .delete, .deleteWord].contains(key) { return }
+        if key == .ret, writesHere, rewriting != nil { return }
         swappable = nil
         // The words are being changed by hand now, so the dictation is no longer the last thing typed.
         last = nil
@@ -1884,7 +1912,6 @@ final class KeyboardViewController: UIInputViewController {
                 if Date.now.timeIntervalSince(emptiedAt) > 0.8 { app.deleteBackward() } else { emptiedAt = .now }
             } else {
                 if key == .deleteWord { deleteWord() } else if !undoCorrection() { proxy.deleteBackward() }
-                if writesHere, box.isEmpty { emptiedAt = .now }
             }
         case .moveCursor(let offset):
             proxy.adjustTextPosition(byCharacterOffset: offset)
@@ -2106,7 +2133,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         // Text selected: offer to rewrite it.
         if let selected = textDocumentProxy.selectedText, !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            canRewrite
+            canRewrite, !staysAsItIs
         {
             for style in Rewrite.Style.allCases {
                 let button = UIButton(type: .system)
@@ -2193,15 +2220,22 @@ final class KeyboardViewController: UIInputViewController {
         let isSearching = emojiMode == .searching && !busy
         makeRoom()
         showBox()
+        // What is said now still has to go into the box as it is.
+        boxView.isUserInteractionEnabled = !busy && !isSending
         keyPad.isHidden = busy || emojiMode == .browsing || openPanel != nil
         emojiPanel?.isHidden = busy || emojiMode != .browsing || openPanel != nil
         emojiSearch?.isHidden = !isSearching
         if openPanel != nil { cards.isHidden = busy } else if hasCards { cards.isHidden = true }
         barContents.forEach { $0.isHidden = isSearching }
         tools.isHidden = busy || isSearching
+        // A small keyboard needs the room for what there is to pick or to read.
+        let isNotice = if case .notice = mode { true } else { false }
+        let isCramped = view.bounds.width < 500 && (last != nil || !offered.isEmpty || isNotice)
+        macroTool.isHidden = isCramped
+        clipTool.isHidden = isCramped
         // Next to the box these two have a place of their own.
         copyTool.isHidden = writesHere && isWide
-        pasteTool.isHidden = writesHere && isWide
+        pasteTool.isHidden = isCramped || (writesHere && isWide)
         boxTool.isHidden = !isWide
         for (tool, isOn) in [(macroTool, openPanel == .macros), (clipTool, openPanel == .clips), (boxTool, writesHere)] {
             tool.configuration?.baseBackgroundColor = isOn ? KeyPad.accent : .tertiarySystemFill

@@ -16,6 +16,12 @@ import Testing
     @Test func theUnitIsLeftOut() {
         #expect(SpokenNumber.digits(in: "Thirty minutes.", for: "minutes") == "30")
         #expect(SpokenNumber.digits(in: "1 minute", for: "minutes") == "1")
+        #expect(SpokenNumber.digits(in: "one twenty", for: "minutes") == "120")
+    }
+
+    @Test(arguments: ["two to three", "2 to 3", "5-10", "5 – 10 minutes"])
+    func aRangeOfMinutesIsNoNumber(heard: String) {
+        #expect(SpokenNumber.digits(in: heard, for: "minutes") == nil)
     }
 
     @Test(arguments: ["17 for spam", "30 to 60", "1.5", "seventeen or eighteen", "hundred", "player ID", "", "and five"])

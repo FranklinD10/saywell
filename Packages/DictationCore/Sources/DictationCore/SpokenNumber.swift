@@ -3,12 +3,15 @@ public enum SpokenNumber {
     /// The digits, or nil when something else was said too. `name` is the name of the blank, which
     /// is often said along with the number.
     public static func digits(in heard: String, for name: String) -> String? {
+        // An ID is read out digit by digit. Anything else is one number, and never "5-10" or "two to three".
+        let isID = words(in: name).contains { ["id", "ids", "uid", "no", "nr", "number", "phone"].contains($0) }
         // A decimal is not put together.
-        guard heard.firstMatch(of: /\d\.\d/) == nil else { return nil }
+        guard heard.firstMatch(of: /\d\.\d/) == nil, isID || heard.firstMatch(of: /\d\s*[-–]\s*\d/) == nil else { return nil }
         let extra = Set(words(in: name).map(singular) + ["number"])
         let said = words(in: heard).filter { !extra.contains(singular($0)) }
         guard !said.isEmpty else { return nil }
         if let digits = join(said) { return digits }
+        guard isID else { return nil }
         // "Two" is often heard as "to". That only counts between single digits.
         let single = said.map { sounds[$0] ?? $0 }
         guard single.allSatisfy({ ($0.count == 1 && isDigits($0)) || (small[$0] ?? 10) < 10 }) else { return nil }

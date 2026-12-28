@@ -44,7 +44,7 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         layout.minimumInteritemSpacing = 8
         layout.minimumLineSpacing = 8
         layout.sectionInset = UIEdgeInsets(top: 2, left: 10, bottom: 8, right: 10)
-        grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        grid = CardGrid(frame: .zero, collectionViewLayout: layout)
         super.init(frame: .zero)
         grid.backgroundColor = .clear
         grid.dataSource = self
@@ -212,4 +212,9 @@ private final class CardCell: UICollectionViewCell {
     }
 
     override var isHighlighted: Bool { didSet { contentView.alpha = isHighlighted ? 0.55 : 1 } }
+}
+
+/// Scrolls also when the finger starts on a pin or a bin, which are then not pressed.
+private final class CardGrid: UICollectionView {
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
 }

@@ -247,11 +247,14 @@ public struct KeyboardLink: Sendable {
         /// The one sent or cleared before it, which can be brought back.
         public var gone: BoxText?
         public var at: Date
+        /// The box was only open for this message.
+        public var isBorrowed: Bool
 
-        public init(box: BoxText, gone: BoxText?, at: Date) {
+        public init(box: BoxText, gone: BoxText?, at: Date, isBorrowed: Bool = false) {
             self.box = box
             self.gone = gone
             self.at = at
+            self.isBorrowed = isBorrowed
         }
     }
 

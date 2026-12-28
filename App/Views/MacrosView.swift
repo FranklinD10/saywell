@@ -46,12 +46,13 @@ struct MacrosView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in list = MacroShelf.read() }
         .sheet(item: $editing) { macro in
             MacroEditor(macro: macro, groups: list.groups.filter { !$0.isEmpty }) { edited in
-                if let index = list.macros.firstIndex(where: { $0.id == edited.id }) {
-                    list.macros[index] = edited
-                } else {
-                    list.macros.append(edited)
+                change { list in
+                    if let index = list.macros.firstIndex(where: { $0.id == edited.id }) {
+                        list.macros[index] = edited
+                    } else {
+                        list.macros.append(edited)
+                    }
                 }
-                save()
             }
         }
     }
@@ -79,19 +80,23 @@ struct MacrosView: View {
     private func remove(_ offsets: IndexSet, in group: String) {
         let shown = list.macros.filter { $0.group == group }
         let gone = offsets.map { shown[$0].id }
-        list.macros.removeAll { gone.contains($0.id) }
-        save()
+        change { $0.macros.removeAll { gone.contains($0.id) } }
     }
 
     private func move(_ offsets: IndexSet, to place: Int, in group: String) {
-        var shown = list.macros.filter { $0.group == group }
-        shown.move(fromOffsets: offsets, toOffset: place)
-        var next = shown.makeIterator()
-        list.macros = list.macros.map { $0.group == group ? next.next() ?? $0 : $0 }
-        save()
+        change { list in
+            var shown = list.macros.filter { $0.group == group }
+            guard shown.count >= max(place, (offsets.max() ?? 0) + 1) else { return }
+            shown.move(fromOffsets: offsets, toOffset: place)
+            var next = shown.makeIterator()
+            list.macros = list.macros.map { $0.group == group ? next.next() ?? $0 : $0 }
+        }
     }
 
-    private func save() {
+    /// Changes the macros as they are now: the keyboard may have saved one meanwhile.
+    private func change(_ edit: (inout MacroList) -> Void) {
+        list = MacroShelf.read()
+        edit(&list)
         do {
             try DictateLink.place.writeMacros(list)
             couldNotSave = false
@@ -120,6 +125,9 @@ private struct MacroEditor: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Put braces around what changes each time, like {player ID}. The keyboard asks for it before it sends.")
                         Text("Add answers to choose from like this: {reason: spam | insults}")
+                        if macro.text.hasPrefix("/"), macro.text.contains(where: \.isNewline) {
+                            Text("Each line is a command of its own. In a game, Send does them one after the other.")
+                        }
                         if !blanks.isEmpty { Text("Blanks: \(blanks)").foregroundStyle(Theme.accentText) }
                     }
                 }

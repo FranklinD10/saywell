@@ -66,11 +66,31 @@ public struct BoxText: Codable, Equatable, Sendable {
     /// Types words that were said, apart from the words around them. Returns what stands before the
     /// cursor of it.
     public mutating func insertWords(_ new: String) -> String {
+        // What stands around a blank is meant to be there.
+        if selectedBlank != nil {
+            insert(new)
+            return new
+        }
         var text = new
-        if let last = before.last, !last.isWhitespace { text = " " + text }
+        if let last = before.last, !last.isWhitespace, !"([{“‘/@#".contains(last), !isCommand || last.isLetter || last.isNumber {
+            text = " " + text
+        }
         insert(text)
         if let next = after.first, next.isLetter || next.isNumber, text.last?.isWhitespace == false { after = " " + after }
         return text
+    }
+
+    /// Takes out what goes into the app now. Commands on several lines go one at a time where a line
+    /// break would send: together they would be one long, wrong command.
+    public mutating func takeMessage(byLine: Bool) -> String {
+        let all = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lines = all.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard byLine, isCommand, lines.count > 1 else {
+            self = BoxText()
+            return all
+        }
+        self = BoxText(lines.dropFirst().joined(separator: "\n"))
+        return lines[0]
     }
 
     /// Deletes what is selected, or else what stands before the cursor. A blank goes as a whole.

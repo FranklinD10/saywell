@@ -56,6 +56,44 @@ import Testing
         #expect(box.text == "Bye big bad world")
     }
 
+    @Test(arguments: [("/ban {player ID} {days}d", "/ban 3 3d"), ("/tp {x},{y}", "/tp 3,3"), ("/msg #{player ID}", "/msg #3")])
+    func aSaidAnswerFitsWhereItsBlankWas(macro: String, sent: String) {
+        var box = BoxText()
+        box.put(Macro(text: macro))
+        while box.selectedBlank != nil {
+            _ = box.insertWords("3")
+            _ = box.goToNextBlank()
+        }
+        #expect(box.text == sent)
+    }
+
+    @Test func saidWordsBelongToTheSignBeforeThem() {
+        var (command, message) = (BoxText("/"), BoxText("Ask @"))
+        _ = command.insertWords("help")
+        _ = message.insertWords("sam")
+        #expect(command.text == "/help")
+        #expect(message.text == "Ask @sam")
+        _ = command.insertWords("17")
+        #expect(command.text == "/help 17")
+    }
+
+    @Test func commandsGoOutOneAtATime() {
+        var box = BoxText("/cuff 5\n\n /drag 5 \n")
+        let first = box.takeMessage(byLine: true)
+        #expect(first == "/cuff 5")
+        #expect(box.text == "/drag 5")
+        let second = box.takeMessage(byLine: true)
+        #expect(second == "/drag 5")
+        #expect(box.isEmpty)
+        var message = BoxText(" Hi\nthere ")
+        let whole = message.takeMessage(byLine: true)
+        #expect(whole == "Hi\nthere")
+        #expect(message.isEmpty)
+        var together = BoxText("/a\n/b")
+        let both = together.takeMessage(byLine: false)
+        #expect(both == "/a\n/b")
+    }
+
     @Test func aDoubleTapBesideAWordSelectsTheWord() {
         var box = BoxText("a , b")
         box.selectWord(at: 1)
@@ -234,6 +272,24 @@ import Testing
 }
 
 @Suite struct ClipsTests {
+    @Test func onlyWhatIsOnTheClipboardIsCurrent() {
+        var clips = Clips()
+        clips.add("one", at: .now)
+        clips.pin(clips.shown[0].id)
+        clips.add("two", at: .now)
+        #expect(clips.current?.text == "two")
+        clips.clear()
+        #expect(clips.current == nil)
+        #expect(clips.newest?.text == "one")
+        clips.add("one", at: .now)
+        #expect(clips.current?.text == "one")
+        clips.add(String(repeating: "a", count: Clips.longest + 1), at: .now)
+        #expect(clips.current == nil)
+        clips.add("three", at: .now)
+        clips.loseCurrent()
+        #expect(clips.current == nil)
+    }
+
     @Test func theNewestComesFirstAndNothingTwice() {
         var clips = Clips()
         let result12 = clips.add(" \n", at: .now)

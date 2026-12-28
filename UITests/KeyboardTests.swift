@@ -248,6 +248,8 @@ final class KeyboardTests: XCTestCase {
         app.buttons["tone-formal"].tap()
         expect("the formal words again") { self.shown(app) == self.formal }
         mic.tap()
+        // While it listens, a tap on Send does nothing.
+        app.buttons["boxMain"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         expect("more said after it") { self.shown(app) == "\(self.formal) \(self.formal)" }
         XCTAssertEqual(chat.label, "[]", "It was typed too early")
         app.buttons["boxClear"].tap()
@@ -355,6 +357,18 @@ final class KeyboardTests: XCTestCase {
         expect("the last ID in its place") { self.shown(app) == "/check 17" }
         press("send", in: app)
         expect("the second command sent") { sent.label.contains("[/check 17]") }
+
+        // Two commands go out one after the other.
+        macros.tap()
+        app.staticTexts["Both"].tap()
+        XCTAssertTrue(app.buttons["17"].waitForExistence(timeout: 5), "The last ID isn't offered again")
+        app.buttons["17"].tap()
+        app.buttons["boxMain"].tap()
+        expect("the first of two commands sent") { sent.label.contains("[/first 17]") && self.shown(app) == "/second 17" }
+        XCTAssertFalse(sent.label.contains("/second"), "Both went out at once")
+        RunLoop.current.run(until: Date.now + 0.8)
+        app.buttons["boxMain"].tap()
+        expect("the second of them sent") { sent.label.contains("[/second 17]") && self.shown(app).isEmpty }
 
         // A message can become a macro.
         for letter in ["o", "k"] { press(letter, in: app) }
