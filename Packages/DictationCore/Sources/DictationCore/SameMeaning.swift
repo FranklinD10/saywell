@@ -64,10 +64,11 @@ enum SameMeaning {
 
     // MARK: Yes or no
 
-    private static let denials: Set<String> = TextStats.negations.union([
-        "nowhere", "neither", "nor", "unable", "without", "cant", "dont", "wont", "didnt", "doesnt", "isnt", "arent", "wasnt",
-        "werent", "havent", "hasnt", "hadnt", "couldnt", "shouldnt", "wouldnt", "aint",
+    private static let nots: Set<String> = TextStats.negations.union([
+        "cant", "dont", "wont", "didnt", "doesnt", "isnt", "arent", "wasnt", "werent", "havent", "hasnt", "hadnt", "couldnt",
+        "shouldnt", "wouldnt", "aint",
     ])
+    private static let denials = nots.union(["nowhere", "neither", "nor", "unable", "without"])
     /// Words that can say the same as a "not": "I refuse" for "I won't".
     private static let nearDenials: Set<String> = [
         "refuse", "refuses", "refused", "decline", "declined", "impossible", "unavailable", "unaware", "unsure", "uncertain",
@@ -112,7 +113,9 @@ enum SameMeaning {
         /// It starts with a "no" of its own.
         var saysNo = false
         var turned: Set<String> = []
-        let words: Set<String>
+        /// The word that each "not" belongs to.
+        var denied: Set<String> = []
+        let words: [String]
 
         init(_ original: String) {
             var text = idle.reduce(original.lowercased()) { $0.dropping($1) }
@@ -125,7 +128,7 @@ enum SameMeaning {
                 text = text.dropping(answeringNo)
             }
             let all = TextStats.words(text)
-            words = Set(TextStats.words(original))
+            words = TextStats.words(original)
             var used: Set<Int> = []
             for index in all.indices where denials.contains(all[index]) || all[index] == "avoid" {
                 guard !used.contains(index), let next = all[(index + 1)...].firstIndex(where: { !between.contains($0) }), next - index < 7,
@@ -137,6 +140,18 @@ enum SameMeaning {
             for index in all.indices where !used.contains(index) {
                 if denials.contains(all[index]) { sure += 1 } else if nearDenials.contains(all[index]) { near += 1 }
             }
+            for index in all.indices where nots.contains(all[index]) {
+                let next = all[(index + 1)...].first { !TextStats.stopwords.contains($0) && !TextStats.fillers.contains($0) }
+                if let next { denied.insert(next) }
+            }
+        }
+
+        /// The word stands there with no "not" or the like around it.
+        func states(_ word: String) -> Bool {
+            let places = words.indices.filter { words[$0] == word }
+            return !places.isEmpty && !places.contains { place in
+                words[max(0, place - 6)...min(words.count - 1, place + 3)].contains { denials.contains($0) || nearDenials.contains($0) }
+            }
         }
     }
 
@@ -145,6 +160,8 @@ enum SameMeaning {
         // "Don't be late" may become "be on time", but not "be late".
         if before.turned.contains(where: { after.words.contains($0) && !after.turned.contains($0) }) { return false }
         if after.turned.contains(where: { before.words.contains($0) && !before.turned.contains($0) }) { return false }
+        // "I'm not coming and I don't care" can't be "I'm coming, and I don't care".
+        if before.denied.contains(where: after.states) || after.denied.contains(where: before.states) { return false }
         // Everything that was denied is now so, or the other way round.
         if before.sure > 0, after.sure == 0 { return after.near > before.near || after.saysNo }
         if after.sure > 0, before.sure == 0 { return before.near > 0 || before.saysNo || !before.turned.isEmpty }
