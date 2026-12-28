@@ -172,7 +172,10 @@ final class AppModel {
         Task { await bridge.startListening() }
     }
 
-    private func appDidBecomeActive() { bridge.applyResults() }
+    private func appDidBecomeActive() {
+        bridge.applyResults()
+        if Brain.recordsFromApp, !bridge.isListening { Task { await bridge.startListening() } }
+    }
 
     /// Called whenever the app becomes active. Starts recording when the Start dictation
     /// intent (Action Button, Control Center, Shortcuts) asked for it. Opening the app on its

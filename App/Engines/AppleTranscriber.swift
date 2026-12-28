@@ -63,6 +63,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
             _ = try ensureMicrophone()
         } catch {
             lock.withLock { keepsMicrophoneOpen = false }
+            Self.letOthersPlay()
             throw error
         }
     }
@@ -89,9 +90,12 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
             // Held open for the keyboard, other audio keeps playing at its own volume: ducking
             // someone's music for minutes on end would be rude. A recording made in the app
             // itself is short, so there other audio is turned down.
-            let others: AVAudioSession.CategoryOptions =
-                lock.withLock({ keepsMicrophoneOpen }) ? .mixWithOthers : .duckOthers
-            try session.setCategory(.playAndRecord, mode: .default, options: [others, .allowBluetoothHFP])
+            // Bluetooth headphones play in call quality while their own microphone is used, so
+            // the device's microphone is the one held open.
+            let options: AVAudioSession.CategoryOptions =
+                lock.withLock({ keepsMicrophoneOpen })
+                ? [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker] : [.duckOthers, .allowBluetoothHFP]
+            try session.setCategory(.playAndRecord, mode: .default, options: options)
             try session.setActive(true)
         } catch {
             Self.lastStartFailure = "audio session: \(error)"
@@ -103,6 +107,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
             // Anything that takes the microphone away ends the recording cleanly, so what was
             // captured is transcribed and saved instead of the screen pretending to record.
             let center = NotificationCenter.default
+            let engine = ObjectIdentifier(opened.engine)
             let lost: @Sendable (Notification) -> Void = { [weak self] _ in Task { await self?.microphoneWasLost() } }
             opened.observers = [
                 center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil) {
@@ -111,9 +116,10 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
                     guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
                     lost(note)
                 },
-                // AirPods connecting or disconnecting: the engine stops itself on a route change.
-                center.addObserver(
-                    forName: .AVAudioEngineConfigurationChange, object: opened.engine, queue: nil, using: lost),
+                // AirPods coming or going, or a game's voice chat starting: the engine stops itself.
+                center.addObserver(forName: .AVAudioEngineConfigurationChange, object: opened.engine, queue: nil) {
+                    [weak self] _ in Task { await self?.engineStopped(engine) }
+                },
                 center.addObserver(
                     forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil,
                     using: lost),
@@ -128,9 +134,39 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
                     "engine start: \(error) inputs=\(route.inputs.map(\.portType.rawValue)) "
                     + "otherAudio=\(session.isOtherAudioPlaying) inputAvailable=\(session.isInputAvailable)"
             }
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            // While it is held open there may be another try, which iOS refuses from the
+            // background once the session was given up.
+            if !lock.withLock({ keepsMicrophoneOpen }) { Self.letOthersPlay() }
             throw TranscriberError.microphoneUnavailable
         }
+    }
+
+    private static func letOthersPlay() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// Opens the microphone again after the hardware changed, if it is held open for the
+    /// keyboard. What was being said is kept.
+    private func engineStopped(_ engine: ObjectIdentifier) async {
+        guard lock.withLock({ microphone.map { ObjectIdentifier($0.engine) } == engine }) else { return }
+        guard lock.withLock({ keepsMicrophoneOpen }) else {
+            await microphoneWasLost()
+            return
+        }
+        if lock.withLock({ current }) != nil { await stop() }
+        let old = lock.withLock { () -> Microphone? in
+            guard let open = microphone, ObjectIdentifier(open.engine) == engine else { return nil }
+            microphone = nil
+            return open
+        }
+        old?.stop()
+        for pause in [0.3, 0.7, 1.5] {
+            try? await Task.sleep(for: .seconds(pause))
+            guard lock.withLock({ keepsMicrophoneOpen }) else { return }
+            if (try? ensureMicrophone()) != nil { return }
+        }
+        Self.letOthersPlay()
+        await microphoneWasLost()
     }
 
     private func releaseMicrophone() {

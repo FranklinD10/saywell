@@ -29,11 +29,11 @@ public enum TranscriberError: Error, Sendable, Equatable {
 
     public var message: String {
         switch self {
-        case .microphoneDenied: "Dictate needs the microphone. Turn it on in Settings."
+        case .microphoneDenied: "Saywell needs the microphone. Turn it on in Settings."
         case .speechModelUnavailable:
-            "The speech model isn't on this iPhone yet. Connect to the internet once and try again."
+            "The speech model isn't on this device yet. Connect to the internet once and try again."
         case .speechUnsupported:
-            "This iPhone can't run Apple's on-device speech model, so Dictate can't transcribe on it."
+            "This device can't run Apple's on-device speech model, so Saywell can't transcribe on it."
         case .microphoneUnavailable: "The microphone is busy. Try again in a moment."
         }
     }

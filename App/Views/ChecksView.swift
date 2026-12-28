@@ -58,7 +58,10 @@ struct ChecksView: View {
         .background(Theme.background)
         .safeAreaPadding(.bottom, 80)
         .task {
-            hasEnglish = await SpeechTranscriber.installedLocales.contains { $0.language.languageCode == .english }
+            while !Task.isCancelled, hasEnglish != true {
+                hasEnglish = await SpeechTranscriber.installedLocales.contains { $0.language.languageCode == .english }
+                try? await Task.sleep(for: .seconds(5))
+            }
         }
         .task {
             while !Task.isCancelled {

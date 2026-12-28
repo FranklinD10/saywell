@@ -149,8 +149,17 @@ public final class DictationSession {
         let stoppedAt = now()
         let raw = latest.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else {
-            try? store.delete(id)
-            state = failed ? .failed("Couldn't hear that. Try again.") : .empty
+            if failed {
+                // The recording is kept, so that it can be tried again from the app.
+                try? store.save(
+                    Dictation(
+                        id: id, createdAt: startedAt, durationSeconds: stoppedAt.timeIntervalSince(startedAt),
+                        rawText: "", cleanupStatus: .uncleaned, hasAudio: true))
+                state = .failed("Couldn't turn that into text. The recording is saved in Saywell.")
+            } else {
+                try? store.delete(id)
+                state = .empty
+            }
             return
         }
 

@@ -83,6 +83,8 @@ final class KeyboardViewController: UIInputViewController {
     /// Set when recording inside the keyboard failed: for the rest of this keyboard session
     /// the mic goes through the app, as it did before.
     private var inKeyboardBroken = false
+    /// The user knows that the app stopped listening, and that a tap records here instead.
+    private var knowsAppStopped = false
     private static let longestRecording: TimeInterval = 5 * 60
     /// True right after a suggestion was picked, which adds a space: punctuation typed next
     /// goes before that space.
@@ -223,6 +225,13 @@ final class KeyboardViewController: UIInputViewController {
                     return
                 }
             #endif
+            // The app should record but no longer listens: an hour passed, or iOS closed it.
+            // Recording here may stop the game's sound, so that takes a second tap.
+            if Brain.recordsFromApp, !appIsListening, !knowsAppStopped {
+                knowsAppStopped = true
+                mode = .notice("Open Saywell once so it listens again, or tap the mic to record here.")
+                return
+            }
             // While the app holds the microphone, it records. Someone turned that on for a game
             // whose sound stops when the keyboard records, and two recorders can block each other.
             if !appIsListening, !inKeyboardBroken, InKeyboardDictation.isAllowed {
@@ -351,6 +360,7 @@ final class KeyboardViewController: UIInputViewController {
     private func start() {
         swappable = nil
         last = nil
+        knowsAppStopped = false
         link?.clearStartRequest()
         try? link?.keyboardSeen(at: .now)
         turn = send(.start)
@@ -420,7 +430,8 @@ final class KeyboardViewController: UIInputViewController {
             } else if state?.phase == .finished {
                 mode = .finishing
                 refresh()
-            } else if waited > 4 {
+            } else if waited > 45 || (waited > 4 && (state == nil || !listening)) {
+                // Once the app has answered, a slow start is given time.
                 abandon("Saywell didn't answer. Tap to try again.")
             }
         case .recording:
@@ -969,11 +980,16 @@ final class KeyboardViewController: UIInputViewController {
         // A narrow bar has no room for the tones all the time, so they take the suggestions'
         // place while the last dictation can still be changed.
         if !isWide, canRewrite, last != nil {
+            // The logo's blue is too light for words on the light keyboard.
+            let picked =
+                traitCollection.userInterfaceStyle == .dark ? Self.accent : UIColor(red: 0.03, green: 0.36, blue: 0.51, alpha: 1)
             for tone in Tone.allCases {
                 let button = UIButton(type: .system)
                 button.setTitle(tone.title, for: .normal)
                 button.titleLabel?.font = .systemFont(ofSize: 15, weight: tone == self.tone ? .bold : .regular)
-                button.tintColor = tone == self.tone ? Self.accent : .label
+                button.titleLabel?.adjustsFontSizeToFitWidth = true
+                button.titleLabel?.minimumScaleFactor = 0.65
+                button.tintColor = tone == self.tone ? picked : .label
                 button.addAction(UIAction { [weak self] _ in self?.toneTapped(tone) }, for: .touchUpInside)
                 suggestionRow.addArrangedSubview(button)
             }
@@ -1067,7 +1083,7 @@ final class KeyboardViewController: UIInputViewController {
             button.isEnabled = !toneIsFixed
             button.accessibilityTraits = isPicked ? [.button, .selected] : .button
         }
-        done.isEnabled = mode == .recording || mode == .waitingToRecord
+        done.isEnabled = mode == .recording || (mode == .waitingToRecord && recordingHere)
         let working = mode == .finishing || mode == .cleaning
         done.configuration?.image = working ? nil : UIImage(systemName: "checkmark")
         done.alpha = working ? 0.6 : 1
@@ -1215,11 +1231,12 @@ final class KeyboardViewController: UIInputViewController {
                 tone.title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .medium)]))
             let button = UIButton(configuration: look, primaryAction: UIAction { [weak self] _ in self?.toneTapped(tone) })
             button.accessibilityIdentifier = "tone-\(tone.rawValue)"
+            // As wide as its word, so what is left goes to the suggestions.
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
+            button.setContentHuggingPriority(.required, for: .horizontal)
             toneButtons[tone] = button
             toneBar.addArrangedSubview(button)
         }
-        toneBar.setContentHuggingPriority(.required, for: .horizontal)
 
         suggestionRow.axis = .horizontal
         suggestionRow.distribution = .fillEqually
@@ -1233,6 +1250,12 @@ final class KeyboardViewController: UIInputViewController {
 
         let leading = UIStackView(arrangedSubviews: [globe, hide, undo, cancel])
         leading.spacing = 4
+        for button in [globe, hide, undo] {
+            // Never squeezed by a long message. Just under required, since a hidden one is 0 wide.
+            let width = button.widthAnchor.constraint(equalToConstant: 34)
+            width.priority = UILayoutPriority(999)
+            width.isActive = true
+        }
         let middle = UIView()
         for view in [suggestionRow, message] as [UIView] {
             view.translatesAutoresizingMaskIntoConstraints = false

@@ -26,6 +26,9 @@ final class KeyboardBridge {
     /// The start command being served; echoed to the keyboard so it can tell its own answers.
     @ObservationIgnored private var turn: UUID?
     @ObservationIgnored private var starting: Task<Void, Never>?
+    /// The end of the keyboard's last dictation, while it is under way. The next one waits for it.
+    @ObservationIgnored private var ending: Task<Void, Never>?
+    @ObservationIgnored private var endingID: UUID?
     @ObservationIgnored private var lastWritten: LinkState?
 
     /// A keyboard recording nobody stops is ended after this long.
@@ -159,37 +162,43 @@ final class KeyboardBridge {
         for command in link.takeCommands(now: .now) {
             switch command.kind {
             case .start:
-                guard !session.isBusy else { continue }
+                let ending = ending
+                guard !session.isBusy || ending != nil else { continue }
                 fromKeyboard = true
-                turn = command.id
-                extend()
                 starting = Task {
+                    await ending?.value
+                    guard !session.isBusy else { return }
+                    // Or the keyboard would take the end of the last dictation for this one's.
+                    session.reset()
+                    turn = command.id
+                    extend()
                     await session.start(deferCleanup: true)
                     publish()
                 }
             case .stop:
                 guard fromKeyboard else { continue }
-                let starting = starting
-                Task {
-                    // A stop that arrives while the microphone is still starting waits for it;
-                    // otherwise it would be ignored and the recording would run on.
-                    await starting?.value
-                    await session.stop()
-                    extend()
-                    onStoreChanged?()
-                    publish()
-                }
+                end { session in await session.stop() }
             case .cancel:
                 guard fromKeyboard else { continue }
-                let starting = starting
-                Task {
-                    await starting?.value
-                    await session.cancel()
-                    extend()
-                    onStoreChanged?()
-                    publish()
-                }
+                end { session in await session.cancel() }
             }
+        }
+    }
+
+    /// Ends the keyboard's dictation. An end that arrives while the microphone is still starting
+    /// waits for it; otherwise it would be ignored and the recording would run on.
+    private func end(_ how: @escaping @MainActor (DictationSession) async -> Void) {
+        let starting = starting
+        let id = UUID()
+        endingID = id
+        ending = Task {
+            await starting?.value
+            await how(session)
+            await session.waitUntilSettled()
+            extend()
+            onStoreChanged?()
+            publish()
+            if endingID == id { ending = nil }
         }
     }
 
@@ -204,7 +213,8 @@ final class KeyboardBridge {
             state.microphone = transcriber.map { _ in AppleTranscriber.microphoneName } ?? "iPad Microphone"
             switch session.state {
             case .starting:
-                state.phase = .recording
+                // Nothing is heard yet, so the keyboard keeps saying it is starting.
+                break
             case .recording(let partial, _):
                 state.phase = .recording
                 state.text = partial

@@ -115,13 +115,16 @@ import Testing
         #expect(session.state == .done(saved[0]))
     }
 
-    @Test func transcriberErrorWithNothingHeardFails() async throws {
+    @Test func transcriberErrorWithNothingHeardKeepsTheRecording() async throws {
         let session = makeSession(cleaner: nil)
         await session.start()
         transcriber.fail()
         await session.waitUntilSettled()
-        #expect(session.state == .failed("Couldn't hear that. Try again."))
-        #expect(try store.all().isEmpty)
+        #expect(session.state == .failed("Couldn't turn that into text. The recording is saved in Saywell."))
+        let saved = try store.all()
+        #expect(saved.count == 1)
+        #expect(saved.first?.rawText == "")
+        #expect(saved.first?.hasAudio == true)
     }
 
     @Test func startFailureIsReported() async {
@@ -133,10 +136,10 @@ import Testing
 
     @Test func startFailureMessagesNameTheCause() async {
         for (error, message) in [
-            (TranscriberError.microphoneDenied, "Dictate needs the microphone. Turn it on in Settings."),
-            (.speechModelUnavailable, "The speech model isn't on this iPhone yet. Connect to the internet once and try again."),
+            (TranscriberError.microphoneDenied, "Saywell needs the microphone. Turn it on in Settings."),
+            (.speechModelUnavailable, "The speech model isn't on this device yet. Connect to the internet once and try again."),
             (.microphoneUnavailable, "The microphone is busy. Try again in a moment."),
-            (.speechUnsupported, "This iPhone can't run Apple's on-device speech model, so Dictate can't transcribe on it."),
+            (.speechUnsupported, "This device can't run Apple's on-device speech model, so Saywell can't transcribe on it."),
         ] {
             transcriber.startError = error
             let session = makeSession(cleaner: nil)

@@ -514,7 +514,7 @@ final class KeyPad: UIView {
             draw(text: shown(text), size: face == .letters ? metrics.letterSize : metrics.letterSize - 2, in: frame, ink: ink)
         case .space:
             if frame.width > 240 {
-                draw(text: "Saywell by Franklin", size: 15, in: frame, ink: ink.withAlphaComponent(0.55))
+                draw(text: "Saywell by Franklin", size: 15, in: frame, ink: ink.withAlphaComponent(isDark ? 0.7 : 0.55))
             } else {
                 draw(text: "space", size: 16, in: frame, ink: ink)
             }

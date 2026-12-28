@@ -414,7 +414,7 @@ private struct FirstDictationStep: View {
         switch session.state {
         case .recording(let partial, _):
             VStack(spacing: 22) {
-                LevelDots(level: model.micLevel, color: Theme.accent)
+                LevelDots(level: model.micLevel, color: Theme.accentText)
                 Text(partial.isEmpty ? "Listening…" : partial)
                     .font(Theme.display(24))
                     .foregroundStyle(partial.isEmpty ? Theme.secondary : Theme.text)

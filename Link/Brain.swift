@@ -25,6 +25,12 @@ enum Brain: String, CaseIterable {
         set { shared.set(newValue, forKey: "alwaysOneLine") }
     }
 
+    /// The app records for the keyboard, so that a game's sound goes on.
+    static var recordsFromApp: Bool {
+        get { shared.bool(forKey: "recordsFromApp") }
+        set { shared.set(newValue, forKey: "recordsFromApp") }
+    }
+
     /// Gemini, ready to be asked. nil unless the user turned it on and there is a key.
     static var geminiClient: GeminiClient? {
         guard choice == .gemini, let key = GeminiKey.read() else { return nil }

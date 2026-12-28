@@ -30,7 +30,7 @@ enum Theme {
             colors: [Color(hex: 0x364150), Color(hex: 0x1B2027)], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
     static let onHero = Color(hex: 0xF1F5F9)
-    static let onHeroSecondary = Color(hex: 0xA9B4C0)
+    static let onHeroSecondary = Color(hex: 0xBCC6D0)
 
     /// Headings and dictated words: Apple's rounded letters. Everything else stays in SF.
     static func display(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {

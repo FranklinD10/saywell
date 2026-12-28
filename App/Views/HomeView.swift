@@ -36,6 +36,7 @@ struct HomeView: View {
             Spacer()
             if let until = model.bridge.listeningUntil {
                 Button {
+                    Brain.recordsFromApp = false
                     Task { await model.bridge.stopListening() }
                 } label: {
                     Label(
@@ -58,7 +59,7 @@ struct HomeView: View {
     private var hero: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 16) {
-                BarsMark(height: 68, ring: Theme.onHeroSecondary)
+                BarsMark(height: 68, color: Theme.accent, ring: Theme.onHeroSecondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Saywell").font(Theme.display(34, weight: .bold)).foregroundStyle(Theme.onHero)
                     Text("Your voice, typed.").font(Theme.display(17)).foregroundStyle(Theme.accent)

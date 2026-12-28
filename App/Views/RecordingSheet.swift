@@ -87,7 +87,7 @@ struct RecordingSheet: View {
         switch session.state {
         case .idle, .starting, .recording:
             VStack(spacing: 14) {
-                LevelDots(level: model.micLevel, color: Theme.accent)
+                LevelDots(level: model.micLevel, color: Theme.accentText)
                     .frame(height: 44)
                 status
                 HStack(spacing: 34) {

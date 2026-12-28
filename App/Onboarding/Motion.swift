@@ -6,7 +6,7 @@ import SwiftUI
 /// keeps talking.
 struct BarsMark: View {
     var height: CGFloat = 120
-    var color: Color = Theme.accent
+    var color: Color = Theme.accentText
     var ring: Color = Theme.ring
     var shown = true
     var swaying = false

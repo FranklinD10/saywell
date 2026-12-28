@@ -84,9 +84,8 @@ final class KeyboardTests: XCTestCase {
         settings.tap()
         XCTAssertTrue(app.switches["Record from the app"].waitForExistence(timeout: 10))
         picture("app-0-settings")
-        open("AI for tidying and tones", in: app)
         let gemini = app.descendants(matching: .any)["Gemini, online"].firstMatch
-        XCTAssertTrue(gemini.waitForExistence(timeout: 10))
+        open("AI for tidying and tones", in: app, showing: gemini)
         gemini.tap()
         let box = app.secureTextFields.firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 10), "No box for the key")
@@ -96,8 +95,7 @@ final class KeyboardTests: XCTestCase {
 
         let back = app.navigationBars.buttons.firstMatch
         if back.exists, back.isHittable { back.tap() }
-        open("Checks", in: app)
-        XCTAssertTrue(app.staticTexts["Shared folder"].waitForExistence(timeout: 10))
+        open("Checks", in: app, showing: app.staticTexts["Shared folder"])
         picture("app-3-checks")
     }
 
@@ -107,11 +105,16 @@ final class KeyboardTests: XCTestCase {
         if key.isHittable { key.tap() } else { key.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
     }
 
-    private func open(_ row: String, in app: XCUIApplication) {
+    /// Opens a page from Settings. A busy simulator can lose a tap, so it gets a second try.
+    private func open(_ row: String, in app: XCUIApplication, showing page: XCUIElement) {
         let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
         for _ in 0..<3 where !found.waitForExistence(timeout: 5) { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(found.waitForExistence(timeout: 5), "No row called \(row)")
-        found.tap()
+        for _ in 0..<2 {
+            found.tap()
+            if page.waitForExistence(timeout: 12) { return }
+        }
+        XCTFail("\(row) didn't open")
     }
 
     private func launch(_ extra: [String]) -> XCUIApplication {
