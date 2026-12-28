@@ -211,7 +211,11 @@ final class KeyboardTests: XCTestCase {
         // An engine picked by hand gets other words wrong, so other ones are learned.
         american.tap()
         expect("the American engine in use") { american.isSelected }
-        for _ in 0..<3 { app.collectionViews.element(boundBy: app.collectionViews.count - 1).swipeUp() }
+        // The page is on the right, with the settings beside it.
+        for _ in 0..<3 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.75))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.2)))
+        }
         picture("voice-5-learned")
         XCTAssertTrue(app.staticTexts["tree"].exists || app.buttons["Forget three"].exists, "The new words aren't listed")
     }
@@ -226,15 +230,13 @@ final class KeyboardTests: XCTestCase {
         app.buttons["tone-clean"].tap()
         app.buttons["dictateMic"].tap()
         expect("the tidied words") { (box.value as? String ?? "").contains("sorry") }
-        // "Sorry" becomes "silly", which sounds much the same.
-        while (box.value as? String ?? "").contains("sorry") || (box.value as? String ?? "").contains("sorr") {
-            press("delete", in: app)
-        }
+        // "Tonight" becomes "tonic", which sounds much the same.
+        while (box.value as? String ?? "").contains("ton") { press("delete", in: app) }
         while (box.value as? String ?? "").last?.isLetter == true { press("delete", in: app) }
-        for letter in "silly" { press(String(letter), in: app) }
-        expect("the new word") { (box.value as? String ?? "").lowercased().hasSuffix("silly") }
+        for letter in "tonic sorry" { press(letter == " " ? "space" : String(letter), in: app) }
+        expect("the new word") { (box.value as? String ?? "").lowercased().hasSuffix("tonic sorry") }
         app.buttons["dictateMic"].tap()
-        expect("a second dictation") { (box.value as? String ?? "").contains("sorry") }
+        expect("a second dictation") { (box.value as? String ?? "").contains("tonight") }
         app.buttons["dictateMic"].press(forDuration: 1.2)
         let learned = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Learned 1'")).firstMatch
         XCTAssertTrue(learned.waitForExistence(timeout: 5), "The correction wasn't learned")

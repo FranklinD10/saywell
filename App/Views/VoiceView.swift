@@ -102,7 +102,8 @@ struct VoiceView: View {
         guard let score = voice.score(of: voice.engine), let engine = SpeechEngine(id: score.engine) else {
             return "Read 20 short lines out loud, the way you normally talk. Saywell then finds out which speech engine understands you best and uses that one."
         }
-        return "\(engine.title) understands you best: \(score.right) of \(score.words) words right."
+        let isBest = voice.scores.first?.engine == score.engine
+        return (isBest ? "\(engine.title) understands you best" : "You picked \(engine.title)") + ": \(score.right) of \(score.words) words right."
     }
 
     private var testButton: String {
