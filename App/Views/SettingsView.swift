@@ -6,6 +6,7 @@ enum SettingsPage: Hashable {
     case voice
     case dictionary
     case tones
+    case macros
     case brain
     case checks
     #if DEBUG
@@ -22,6 +23,7 @@ struct SettingsPageView: View {
         case .voice: VoiceView(model: model)
         case .dictionary: DictionaryView(model: model)
         case .tones: TonesView()
+        case .macros: MacrosView()
         case .brain: BrainView()
         case .checks: ChecksView()
         #if DEBUG
@@ -42,7 +44,8 @@ struct SettingsView: View {
     @AppStorage("recordsFromApp", store: DictateLink.defaults) private var recordsFromApp = false
     /// Watched, so that the row changes as soon as another AI is picked.
     @AppStorage("brain", store: DictateLink.defaults) private var brain = Brain.apple.rawValue
-    @AppStorage("showsFirst", store: DictateLink.defaults) private var showsFirst = Brain.ShowsFirst.games
+    @State private var writesInGames = Brain.writesFirst(inGame: true)
+    @State private var writesElsewhere = Brain.writesFirst(inGame: false)
     var body: some View {
         Form {
             Section {
@@ -61,16 +64,20 @@ struct SettingsView: View {
 
             Section {
                 pageLink(.tones) { settingRow("theatermasks", "Tones", value: "Make your own") }
-                Picker(selection: $showsFirst) {
-                    ForEach(Brain.ShowsFirst.allCases, id: \.self) { Text($0.title) }
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "eye").foregroundStyle(Theme.accentText).frame(width: 22)
-                        Text("See the text first")
-                    }
-                }
+                pageLink(.macros) { settingRow("text.badge.star", "Macros", value: "Greetings, commands") }
             } footer: {
-                Text("The keyboard shows the finished text before it goes into the message, so you can change its tone, add to it or throw it away.")
+                Text("Macros are texts you save in advance and put in with one tap on the keyboard.")
+            }
+
+            Section {
+                Toggle("In games", isOn: $writesInGames)
+                    .onChange(of: writesInGames) { _, on in Brain.setWritesFirst(on, inGame: true) }
+                Toggle("In other apps", isOn: $writesElsewhere)
+                    .onChange(of: writesElsewhere) { _, on in Brain.setWritesFirst(on, inGame: false) }
+            } header: {
+                Text("Write in the keyboard first")
+            } footer: {
+                Text("The keyboard gets a box of its own. What you say or type lands there, you correct it, and it goes into the app when you tap Send.")
             }
 
             Section {

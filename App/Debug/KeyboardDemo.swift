@@ -23,9 +23,20 @@
             DictateLink.defaults.set(UUID().uuidString, forKey: "saysSince")
             DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-listens"), forKey: "listens")
             DictateLink.defaults.set(UserDefaults.standard.double(forKey: "thinks"), forKey: "thinks")
-            Brain.showsFirst = ProcessInfo.processInfo.arguments.contains("-typesAtOnce") ? .never : .games
+            Brain.setWritesFirst(!ProcessInfo.processInfo.arguments.contains("-typesAtOnce"), inGame: true)
+            Brain.setWritesFirst(ProcessInfo.processInfo.arguments.contains("-writesFirst"), inGame: false)
+            // Every test starts without a message, a macro or a copied text of the one before.
+            try? DictateLink.place.writeUnsent(.init(box: BoxText(), gone: nil, at: .distantPast))
+            try? DictateLink.place.writeClips(Clips())
+            try? DictateLink.place.writeMacros(MacroList(ProcessInfo.processInfo.arguments.contains("-macros") ? Self.macros : []))
             try? DictateLink.place.writeTones(ProcessInfo.processInfo.arguments.contains("-ownTones") ? OwnTone.ideas : [])
         }
+
+        private static let macros = [
+            Macro(name: "Greeting", text: "Hi, this is Alex. How can I help you?", group: "Messages"),
+            Macro(name: "Mute", text: "/mute {player ID} {minutes: 30 | 60 | 120} {reason: spam | insults}", group: "Commands"),
+            Macro(name: "Check", text: "/check {player ID}", group: "Commands"),
+        ]
 
         /// Fetches the open engine and has it read the sentence the script put in the shared folder.
         private func tryEngine() async {

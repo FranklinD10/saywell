@@ -23,6 +23,9 @@ public struct Clips: Codable, Equatable, Sendable {
     /// The pinned ones first, and the newest first among each.
     public var shown: [Clip] { list.filter(\.isPinned) + list.filter { !$0.isPinned } }
 
+    /// What was copied last.
+    public var newest: Clip? { list.first }
+
     /// False when there was nothing to keep. A text that is in the list already moves to the front.
     @discardableResult
     public mutating func add(_ text: String, at now: Date) -> Bool {

@@ -25,23 +25,21 @@ enum Brain: String, CaseIterable {
         set { shared.set(newValue, forKey: "alwaysOneLine") }
     }
 
-    /// When the keyboard shows a finished text before it goes into the box.
-    enum ShowsFirst: String, CaseIterable {
-        case games, always, never
-
-        var title: String {
-            switch self {
-            case .games: "In games"
-            case .always: "Always"
-            case .never: "Never"
-            }
+    /// Whether a message is written in the box inside the keyboard, and only goes into the app when
+    /// it is ready. In games that is the only place where it can be corrected.
+    static func writesFirst(inGame: Bool) -> Bool {
+        if let chosen = shared.object(forKey: writesFirstKey(inGame: inGame)) as? Bool { return chosen }
+        // What "See the text first" was set to, up to version 0.5.
+        switch shared.string(forKey: "showsFirst") {
+        case "always": return true
+        case "never": return false
+        default: return inGame
         }
     }
 
-    static var showsFirst: ShowsFirst {
-        get { shared.string(forKey: "showsFirst").flatMap(ShowsFirst.init) ?? .games }
-        set { shared.set(newValue.rawValue, forKey: "showsFirst") }
-    }
+    static func setWritesFirst(_ on: Bool, inGame: Bool) { shared.set(on, forKey: writesFirstKey(inGame: inGame)) }
+
+    private static func writesFirstKey(inGame: Bool) -> String { inGame ? "writesFirstInGames" : "writesFirstElsewhere" }
 
     /// The app records for the keyboard, so that a game's sound goes on.
     static var recordsFromApp: Bool {

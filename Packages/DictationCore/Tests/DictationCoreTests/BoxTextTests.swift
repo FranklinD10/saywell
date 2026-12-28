@@ -70,7 +70,8 @@ import Testing
         box.insert("1")
         box.insert("7")
         #expect(box.blanks.map(\.name) == ["minutes", "reason"])
-        #expect(box.goToNextBlank())
+        let result1 = box.goToNextBlank()
+        #expect(result1)
         #expect(box.selectedBlank?.answers == ["30", "60"])
         box.answer("60")
         #expect(box.selectedBlank?.name == "reason")
@@ -79,9 +80,12 @@ import Testing
         #expect(box.blanks.isEmpty)
         #expect(box.text == "/mute 17 60 spam")
         #expect(box.after.isEmpty)
-        #expect(box.takeAnswers().map(\.text) == ["17", "60", "spam"])
-        #expect(box.takeAnswers().isEmpty)
-        #expect(!box.goToNextBlank())
+        let result2 = box.takeAnswers()
+        #expect(result2.map(\.text) == ["17", "60", "spam"])
+        let result3 = box.takeAnswers()
+        #expect(result3.isEmpty)
+        let result4 = box.goToNextBlank()
+        #expect(!result4)
     }
 
     @Test func skipsABlankAndComesBack() {
@@ -90,7 +94,8 @@ import Testing
         box.answer("30")
         box.goToNextBlank()
         #expect(box.selectedBlank?.name == "player ID")
-        #expect(box.takeAnswers().map(\.name) == ["minutes"])
+        let result5 = box.takeAnswers()
+        #expect(result5.map(\.name) == ["minutes"])
     }
 
     @Test func theCursorTreatsABlankAsOneThing() {
@@ -120,13 +125,15 @@ import Testing
         #expect(box.before == "Player 88, this is about 88: ")
     }
 
-    @Test func aBlankStaysOpenWhenItsAnswerIsDeletedAgain() {
+    @Test func aDeletedAnswerIsNotRemembered() {
         var box = BoxText()
         box.put(Macro(text: "Hi {name}!"))
         box.insert("A")
         box.deleteBackward()
-        #expect(!box.goToNextBlank())
-        #expect(box.takeAnswers().isEmpty)
+        let result6 = box.goToNextBlank()
+        #expect(!result6)
+        let result7 = box.takeAnswers()
+        #expect(result7.isEmpty)
         #expect(box.text == "Hi !")
     }
 
@@ -156,7 +163,8 @@ import Testing
         var again = try JSONDecoder().decode(BoxText.self, from: JSONEncoder().encode(box))
         #expect(again == box)
         again.goToNextBlank()
-        #expect(again.takeAnswers().map(\.text) == ["5"])
+        let result8 = again.takeAnswers()
+        #expect(result8.map(\.text) == ["5"])
         #expect(again.selectedBlank?.answers == ["30", "60"])
     }
 }
@@ -179,14 +187,17 @@ import Testing
     @Test func takesWhatCameWithTheAppOnlyOnce() {
         let supplied = [Macro(name: "a", text: "1", group: "One"), Macro(name: "b", text: "2")]
         var list = MacroList([Macro(name: "mine", text: "0", group: "One")])
-        #expect(list.take(supplied))
+        let result9 = list.take(supplied)
+        #expect(result9)
         #expect(list.macros.map(\.name) == ["mine", "a", "b"])
         #expect(list.groups == ["One", ""])
         list.macros.removeAll { $0.name == "a" }
         list.macros[1].text = "changed"
-        #expect(!list.take(supplied))
+        let result10 = list.take(supplied)
+        #expect(!result10)
         #expect(list.macros.map(\.text) == ["0", "changed"])
-        #expect(list.take(supplied + [Macro(name: "c", text: "3")]))
+        let result11 = list.take(supplied + [Macro(name: "c", text: "3")])
+        #expect(result11)
         #expect(list.macros.map(\.name) == ["mine", "b", "c"])
     }
 }
@@ -194,8 +205,10 @@ import Testing
 @Suite struct ClipsTests {
     @Test func theNewestComesFirstAndNothingTwice() {
         var clips = Clips()
-        #expect(!clips.add(" \n", at: .now))
-        #expect(!clips.add(String(repeating: "a", count: Clips.longest + 1), at: .now))
+        let result12 = clips.add(" \n", at: .now)
+        #expect(!result12)
+        let result13 = clips.add(String(repeating: "a", count: Clips.longest + 1), at: .now)
+        #expect(!result13)
         for text in ["one", "two", "one"] { clips.add(text, at: .now) }
         #expect(clips.shown.map(\.text) == ["one", "two"])
     }
