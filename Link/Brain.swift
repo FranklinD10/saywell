@@ -25,6 +25,24 @@ enum Brain: String, CaseIterable {
         set { shared.set(newValue, forKey: "alwaysOneLine") }
     }
 
+    /// When the keyboard shows a finished text before it goes into the box.
+    enum ShowsFirst: String, CaseIterable {
+        case games, always, never
+
+        var title: String {
+            switch self {
+            case .games: "In games"
+            case .always: "Always"
+            case .never: "Never"
+            }
+        }
+    }
+
+    static var showsFirst: ShowsFirst {
+        get { shared.string(forKey: "showsFirst").flatMap(ShowsFirst.init) ?? .games }
+        set { shared.set(newValue.rawValue, forKey: "showsFirst") }
+    }
+
     /// The app records for the keyboard, so that a game's sound goes on.
     static var recordsFromApp: Bool {
         get { shared.bool(forKey: "recordsFromApp") }

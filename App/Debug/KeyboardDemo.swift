@@ -1,4 +1,5 @@
 #if DEBUG
+    import DictationCore
     import SwiftUI
     import UIKit
 
@@ -18,6 +19,10 @@
             // a voice nor Apple's AI.
             DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-scripted"), forKey: "scripted")
             DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-openEngine"), forKey: "readsSound")
+            DictateLink.defaults.set(UserDefaults.standard.string(forKey: "says"), forKey: "says")
+            DictateLink.defaults.set(UUID().uuidString, forKey: "saysSince")
+            Brain.showsFirst = ProcessInfo.processInfo.arguments.contains("-typesAtOnce") ? .never : .games
+            try? DictateLink.place.writeTones(ProcessInfo.processInfo.arguments.contains("-ownTones") ? OwnTone.ideas : [])
         }
 
         /// Fetches the open engine and has it read the sentence the script put in the shared folder.

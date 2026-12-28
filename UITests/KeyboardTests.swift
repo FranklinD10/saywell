@@ -36,7 +36,7 @@ final class KeyboardTests: XCTestCase {
     }
 
     func testTonesInAGame() {
-        let app = launch(["-game"])
+        let app = launch(["-game", "-typesAtOnce"])
         let chat = app.staticTexts["gameChat"]
         XCTAssertTrue(chat.waitForExistence(timeout: 20))
         tryEveryTone(app, name: "game") { String(chat.label.dropFirst().dropLast()) }
@@ -45,7 +45,7 @@ final class KeyboardTests: XCTestCase {
     /// A game never empties the box it reads from, so the keyboard has to know by itself where
     /// a new message starts.
     func testTheNextMessageInAGame() {
-        let app = launch(["-game"])
+        let app = launch(["-game", "-typesAtOnce"])
         let chat = app.staticTexts["gameChat"]
         let sent = app.staticTexts["gameSent"]
         XCTAssertTrue(chat.waitForExistence(timeout: 20))
@@ -55,7 +55,7 @@ final class KeyboardTests: XCTestCase {
         expect("a formal message on one line") { chat.label == "[\(self.formal)]" }
         XCTAssertFalse(sent.label.contains("["), "A line break sent the message early: \(sent.label)")
 
-        press("return", in: app)
+        press("send", in: app)
         expect("the message sent") { chat.label == "[]" && sent.label.contains("[\(self.formal)]") }
         app.buttons["tone-shorter"].tap()
         RunLoop.current.run(until: Date.now + 1.5)
@@ -67,7 +67,7 @@ final class KeyboardTests: XCTestCase {
 
     /// Every size of the keyboard in a game, with a dictation from the bar alone.
     func testKeyboardSizes() {
-        let app = launch(["-game"])
+        let app = launch(["-game", "-typesAtOnce"])
         let chat = app.staticTexts["gameChat"]
         XCTAssertTrue(chat.waitForExistence(timeout: 20))
         showSaywell(app)
@@ -89,7 +89,7 @@ final class KeyboardTests: XCTestCase {
         press("numbers", in: app)
         picture("size-3-numbers")
         press("letters", in: app)
-        press("return", in: app)
+        press("send", in: app)
         expect("the message sent") { chat.label == "[]" }
 
         smaller.tap()
@@ -198,12 +198,113 @@ final class KeyboardTests: XCTestCase {
         app.buttons["Settings"].firstMatch.tap()
         XCTAssertTrue(app.switches["Record from the app"].waitForExistence(timeout: 10))
         picture("page-5-settings")
-        let game = launch(["-game"])
-        showSaywell(game)
-        game.buttons["tone-formal"].tap()
-        game.buttons["dictateMic"].tap()
-        expect("a formal message") { game.staticTexts["gameChat"].label.contains(self.formal) }
-        picture("page-6-keyboard")
+        open("Tones", in: app, showing: app.buttons["New tone"])
+        picture("page-6-tones")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Radio'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10), "The idea didn't open")
+        picture("page-7-tone")
+        app.buttons["Save"].tap()
+        let field = app.descendants(matching: .any)["tryField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("i cant come to the meeting tonight")
+        app.buttons["Try it in every tone"].tap()
+        expect("an answer in the new tone") { app.staticTexts["Can't make the meeting tonight. Over."].exists }
+        picture("page-8-tries")
+    }
+
+    /// In a game the text is shown first. Nothing reaches the chat before a tap says so, whatever
+    /// is done with it, and at every size of the keyboard.
+    func testSeeingItFirst() {
+        let app = launch(["-game", "-ownTones"])
+        let (chat, sent) = (app.staticTexts["gameChat"], app.staticTexts["gameSent"])
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        showSaywell(app)
+        let (mic, bigger, smaller) = (app.buttons["dictateMic"], app.buttons["Bigger keyboard"], app.buttons["Smaller keyboard"])
+        while bigger.waitForExistence(timeout: 2) { bigger.tap() }
+        app.buttons["tone-clean"].tap()
+        mic.tap()
+        expect("the tidied words, shown") { self.shown(app).contains("meeting tonight") }
+        picture("first-1-clean")
+        app.buttons["tone-formal"].tap()
+        expect("the formal words, shown") { self.shown(app) == self.formal }
+        app.buttons["draftExact"].tap()
+        expect("the exact words, shown") { self.shown(app) == self.said }
+        app.buttons["Radio"].tap()
+        expect("a tone of the user's own") { self.shown(app) == "Can't make the meeting tonight. Over." }
+        picture("first-2-own-tone")
+        app.buttons["tone-formal"].tap()
+        expect("the formal words again") { self.shown(app) == self.formal }
+        mic.tap()
+        expect("more said after it") { self.shown(app) == "\(self.formal) \(self.formal)" }
+        XCTAssertEqual(chat.label, "[]", "It was typed too early")
+        app.buttons["draftThrowAway"].tap()
+        expect("the keys back") { app.buttons["Smaller keyboard"].isHittable && !app.buttons["draftPut"].isHittable }
+        XCTAssertEqual(chat.label, "[]", "It was typed after all")
+
+        smaller.tap()
+        mic.tap()
+        expect("a formal message at once") { self.shown(app) == self.formal }
+        picture("first-3-low")
+        app.buttons["draftPut"].tap()
+        expect("the message in the chat") { chat.label == "[\(self.formal)]" }
+        XCTAssertFalse(sent.label.contains("["), "It was sent too early: \(sent.label)")
+        app.buttons["tone-shorter"].tap()
+        expect("another tone in the chat") { chat.label == "[\(self.shorter)]" }
+        press("send", in: app)
+        expect("the message sent") { chat.label == "[]" && sent.label.contains("[\(self.shorter)]") }
+
+        smaller.tap()
+        mic.tap()
+        expect("room for the text above the game") { self.shown(app) == self.shorter }
+        picture("first-4-bar")
+        app.buttons["draftSend"].tap()
+        expect("the message sent at once") { chat.label == "[]" && sent.label.contains("[\(self.shorter)][\(self.shorter)]") }
+        XCTAssertFalse(app.buttons["draftSend"].isHittable, "The text is still shown")
+
+        // Closing the keyboard keeps a text that waits.
+        bigger.tap()
+        mic.tap()
+        expect("a text that waits") { self.shown(app) == self.shorter }
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: Date.now + 2)
+        picture("first-5-upright")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        expect("the text again") { self.shown(app) == self.shorter }
+    }
+
+    /// "Make it formal" and the like are done, not typed.
+    func testSpokenCommands() {
+        let app = launch([
+            "-typesAtOnce", "-ownTones", "-says",
+            "\(said) make it former|make it shorter|scratch that|tell him to make it formal|i am at the garage now make it radio",
+        ])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        let words = { (box.value as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        showSaywell(app)
+        let mic = app.buttons["dictateMic"]
+        app.buttons["tone-clean"].tap()
+        mic.tap()
+        expect("a formal message") { words() == self.formal }
+        XCTAssertTrue(app.buttons["tone-clean"].isSelected, "A spoken tone is for one message")
+        mic.tap()
+        expect("a shorter one in its place") { words() == self.shorter }
+        mic.tap()
+        expect("nothing left") { !words().contains("tonight") }
+        mic.tap()
+        expect("a message about a tone") { words().lowercased().contains("tell him to make it formal") }
+        picture("spoken-1-message")
+        mic.tap()
+        expect("the tone called by its name") { words().hasSuffix("Can't make the meeting tonight. Over.") }
+        picture("spoken-2-own-tone")
+    }
+
+    private func shown(_ app: XCUIApplication) -> String {
+        let text = app.descendants(matching: .any)["draftText"].firstMatch
+        return text.exists ? text.value as? String ?? "" : ""
     }
 
     /// Reads every line of the voice test, with set mishearings in place of a voice and engines.

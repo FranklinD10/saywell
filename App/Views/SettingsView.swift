@@ -5,6 +5,7 @@ import SwiftUI
 enum SettingsPage: Hashable {
     case voice
     case dictionary
+    case tones
     case brain
     case checks
     #if DEBUG
@@ -20,6 +21,7 @@ struct SettingsPageView: View {
         switch page {
         case .voice: VoiceView(model: model)
         case .dictionary: DictionaryView(model: model)
+        case .tones: TonesView()
         case .brain: BrainView()
         case .checks: ChecksView()
         #if DEBUG
@@ -40,6 +42,7 @@ struct SettingsView: View {
     @AppStorage("recordsFromApp", store: DictateLink.defaults) private var recordsFromApp = false
     /// Watched, so that the row changes as soon as another AI is picked.
     @AppStorage("brain", store: DictateLink.defaults) private var brain = Brain.apple.rawValue
+    @AppStorage("showsFirst", store: DictateLink.defaults) private var showsFirst = Brain.ShowsFirst.games
     var body: some View {
         Form {
             Section {
@@ -54,6 +57,20 @@ struct SettingsView: View {
                 pageLink(.voice) { settingRow("waveform", "Voice training", value: voiceValue) }
             } footer: {
                 Text("Read some lines and Saywell learns your accent. It also learns from the words you correct.")
+            }
+
+            Section {
+                pageLink(.tones) { settingRow("theatermasks", "Tones", value: "Make your own") }
+                Picker(selection: $showsFirst) {
+                    ForEach(Brain.ShowsFirst.allCases, id: \.self) { Text($0.title) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "eye").foregroundStyle(Theme.accentText).frame(width: 22)
+                        Text("See the text first")
+                    }
+                }
+            } footer: {
+                Text("The keyboard shows the finished text before it goes into the message, so you can change its tone, add to it or throw it away.")
             }
 
             Section {

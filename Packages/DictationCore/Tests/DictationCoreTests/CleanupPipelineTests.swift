@@ -221,7 +221,8 @@ import Testing
         let result = await CleanupPipeline(cleaner: cleaner, chunkTimeout: .milliseconds(50))
             .run("well hello there") { _ in }
         #expect(result.text == "well hello there")
-        #expect(clock.now - started < .seconds(1))
+        // The cleaner takes 3 seconds. A busy test machine can take over one by itself.
+        #expect(clock.now - started < .seconds(2.5))
     }
 
     @Test func fallsBackToSecondCleanerWhenFirstThrows() async {

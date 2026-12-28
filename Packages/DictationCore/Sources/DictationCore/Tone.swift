@@ -87,27 +87,6 @@ public struct TypedText: Sendable, Equatable {
     }
 }
 
-/// The dictation typed last, with what it was made from.
-public struct LastDictation: Sendable, Equatable {
-    /// The exact words said.
-    public let raw: String
-    /// The same words, tidied. Every tone is made from these, never from an earlier rewrite.
-    public let clean: String
-    /// False when only the plain rules tidied them, because the speaker wanted another tone.
-    public let isTidied: Bool
-    public var typed: TypedText
-    /// The words in it that Saywell put right by itself.
-    public let swapped: [Mishearing]
-
-    public init(raw: String, clean: String, isTidied: Bool = true, typed: String, swapped: [Mishearing] = []) {
-        self.swapped = swapped
-        self.raw = raw
-        self.clean = clean
-        self.isTidied = isTidied
-        self.typed = TypedText(typed)
-    }
-}
-
 /// Boxes that hold a single line, such as a game's chat, where a line break sends the message.
 public enum OneLine {
     public static func flatten(_ text: String) -> String {

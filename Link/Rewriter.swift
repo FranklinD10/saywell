@@ -101,7 +101,17 @@ enum Rewriter {
     /// and only when a test asks for them.
     enum Scripted {
         static var isOn: Bool { DictateLink.defaults.bool(forKey: "scripted") }
-        static let speech = "um hey i cant come to the the meeting tonight sorry"
+        /// What is heard at each tap of the mic, one after the other. The last one is repeated.
+        static var speech: String {
+            let list = (DictateLink.defaults.string(forKey: "says") ?? "").split(separator: "|").map(String.init)
+            guard !list.isEmpty else { return "um hey i cant come to the the meeting tonight sorry" }
+            let launch = DictateLink.defaults.string(forKey: "saysSince")
+            if launch != heardSince { (heardSince, heard) = (launch, 0) }
+            defer { heard += 1 }
+            return list[min(heard, list.count - 1)]
+        }
+        nonisolated(unsafe) private static var heard = 0
+        nonisolated(unsafe) private static var heardSince: String?
         /// A spoken sentence that the script which runs the tests puts here, for the open engine.
         static var sound: URL? {
             guard DictateLink.defaults.bool(forKey: "readsSound") else { return nil }
@@ -116,6 +126,7 @@ enum Rewriter {
                 "Good evening [Recipient's Name],\n\nI am unable to attend the meeting tonight.\n\nBest regards,\n[Your Name]"
             case .casual: "Hey, can't make it tonight, sorry!"
             case .shorter: "Can't come tonight, sorry."
+            case .own: "Can't make the meeting tonight. Over."
             case .fix: nil
             }
         }

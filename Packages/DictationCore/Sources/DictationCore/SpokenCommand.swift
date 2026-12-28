@@ -80,7 +80,7 @@ public struct SpokenCommand: Equatable, Sendable {
     private static let asks: Set<String> = [
         "can", "could", "will", "would", "should", "do", "did", "if", "when", "hope", "think", "once", "before", "after", "unless", "because", "that",
         "sure", "want", "need", "may", "might", "must", "how", "why", "so", "and", "but", "help", "let", "make", "have", "see", "saw", "watch", "ask",
-        "asked", "tell", "told", "get", "helped", "please",
+        "asked", "tell", "told", "helped", "please",
     ]
     private static let goesOn: Set<String> = [
         "to", "i", "we", "he", "she", "they", "who", "that", "which", "not", "don't", "dont", "never", "can", "could", "can't", "cant", "cannot",
@@ -148,7 +148,9 @@ public struct SpokenCommand: Equatable, Sendable {
         var words = words
         while !words.isEmpty {
             if let tone = tone(words, isSure: isSure, own: own) { return tone }
-            if words.count > 1, let last = words.last, kinds.contains(last), let tone = tone(words.dropLast(), isSure: isSure, own: own) { return tone }
+            // "A formal one", but not "formula one".
+            if words.count > 1, let last = words.last, kinds.contains(last),
+                last != "one" || ["formal", "casual", "shorter", "short"].contains(words[words.endIndex - 2]), let tone = tone(words.dropLast(), isSure: isSure, own: own) { return tone }
             guard let first = words.first, links.contains(first) else { return nil }
             words.removeFirst()
         }

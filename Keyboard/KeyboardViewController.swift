@@ -18,10 +18,29 @@ final class KeyboardViewController: UIInputViewController {
         /// Stop was sent; waiting for the whole transcript.
         case finishing
         case cleaning
+        /// The finished text is shown, and nothing of it is in the box yet.
+        case draft
         case notice(String)
     }
 
-    private var mode: Mode = .idle { didSet { modeSince = .now; render() } }
+    private var mode: Mode = .idle {
+        didSet {
+            // A text that waits to be put in comes back, whatever happened in between.
+            if draft != nil {
+                switch mode {
+                case .idle:
+                    draftNote = nil
+                    mode = .draft
+                case .notice(let text):
+                    draftNote = text
+                    mode = .draft
+                default: break
+                }
+            }
+            modeSince = .now
+            render()
+        }
+    }
     private var modeSince = Date.now
     /// The id of the start command this keyboard last sent. Only states answering it count.
     private var turn: UUID?
@@ -39,13 +58,27 @@ final class KeyboardViewController: UIInputViewController {
     private var timer: Timer?
     private let memory: UserDefaults? = DictateLink.defaults
 
+    /// The tones the user made in the app.
+    private var ownTones: [OwnTone] = []
+    private var tones: [Tone] { Tone.allCases + ownTones.map(Tone.own) }
     /// The tone every dictation is typed in, until another is picked.
     private var tone: Tone {
-        get { UserDefaults.standard.string(forKey: "tone").flatMap(Tone.init) ?? .clean }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "tone") }
+        get { UserDefaults.standard.string(forKey: "tone").flatMap { Tone(key: $0, own: ownTones) } ?? .clean }
+        set { UserDefaults.standard.set(newValue.key, forKey: "tone") }
     }
+    /// Picked while more is being said to a text that waits.
+    private var nextTone: Tone?
+    /// The text that waits to be put in the box: it can be read, changed and added to first.
+    private var draft: Draft?
+    private var draftNote: String?
+    private let draftView = DraftView()
+    /// What was waiting when the keyboard closed, for when it opens again soon.
+    private static var left: (draft: Draft, at: Date)?
+    /// Until then Return does nothing. A tap meant for a button that just went away, or for a key
+    /// that just moved, would send the message.
+    private var returnRests = Date.distantPast
     /// The dictation typed last, so that picking a tone can change it where it stands.
-    private var last: LastDictation?
+    private var last: (words: Draft, typed: TypedText)?
     private var lastTypedAt = Date.distantPast
     /// Follows the last dictation in its box, to learn from the words put right by hand.
     private var watch: CorrectionWatch?
@@ -75,8 +108,9 @@ final class KeyboardViewController: UIInputViewController {
     private let barWave = Waveform()
     private let leading = UIStackView()
     private let keysView = UIView()
-    private let toneBar = UIStackView()
-    private var toneButtons: [Tone: UIButton] = [:]
+    private let toneBar = ToneStrip()
+    /// The tones where the suggestions are, on a phone.
+    private let narrowTones = ToneStrip()
     private var wholeHeight: NSLayoutConstraint?
     private var keysHeight: NSLayoutConstraint?
     private static let barHeight: CGFloat = 44
@@ -129,8 +163,8 @@ final class KeyboardViewController: UIInputViewController {
     private let cancel = UIButton(type: .system)
     /// A rewrite under way, shown in the bar and cancelled if the keyboard goes.
     private var rewriting: Task<Void, Never>?
-    /// The last text typed and the transcript it was tidied from, while the two can be swapped.
-    private var swappable: (typed: TypedText, raw: String)? { didSet { render() } }
+    /// The last text typed and the words the arrow puts in its place, one after the other.
+    private var swappable: (typed: TypedText, others: [String])? { didSet { render() } }
 
     private static let accent = KeyPad.accent
 
@@ -143,6 +177,7 @@ final class KeyboardViewController: UIInputViewController {
         #endif
         buildLayout()
         typing.load(from: self, dictionary: link?.readDictionary())
+        ownTones = DictateLink.place.readTones()
         render()
     }
 
@@ -158,12 +193,16 @@ final class KeyboardViewController: UIInputViewController {
         MemoryLog.note("appeared")
         Task { [weak self] in await self?.lookAround() }
         placeGlobe()
-        keyPad.returnTitle = ReturnKeyLabel.title(for: textDocumentProxy.returnKeyType)
-        barReturn.setTitle(keyPad.returnTitle, for: .normal)
-        barReturn.setImage(keyPad.returnTitle == nil ? UIImage(systemName: "return") : nil, for: .normal)
+        nameReturn()
+        ownTones = DictateLink.place.readTones()
         // Tells the app's setup screens that the keyboard is on screen with Full Access.
         try? link?.keyboardSeen(at: .now)
         if mode == .opening { mode = .idle }
+        if let left = Self.left, Date.now.timeIntervalSince(left.at) < 120 {
+            draft = left.draft
+            mode = .idle
+        }
+        Self.left = nil
         isUntouched = true
         earlierMessages = nil
         Task { [weak self] in
@@ -208,13 +247,19 @@ final class KeyboardViewController: UIInputViewController {
         keyPad.metrics = metrics
         isWide = metrics.isTablet
         shownSize = new
-        let keysTall = new == .bar ? 0 : metrics.height
-        keysView.isHidden = new == .bar
-        keysHeight?.constant = keysTall
-        wholeHeight?.constant = Self.barHeight + keysTall + 8
+        makeRoom()
         placeGlobe()
         if new == .bar { emojiMode = .off }
         updateTyping()
+    }
+
+    /// The room under the bar is for the keys. When those are away, a text that waits still gets some.
+    private func makeRoom() {
+        let height = shownSize != .bar ? keyPad.metrics.height : (mode == .draft ? 136 : 0)
+        keysView.isHidden = height == 0
+        guard let keysHeight, keysHeight.constant != height else { return }
+        keysHeight.constant = height
+        wholeHeight?.constant = Self.barHeight + height + 8
     }
 
     /// How much of the screen the user wants an iPad's keyboard to take. Games have a size of their
@@ -252,6 +297,9 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillDisappear(animated)
         SecondReading.keyboardCloses()
         learnFromCorrections()
+        if let waiting = draft { Self.left = (waiting, .now) }
+        draft = nil
+        if mode == .draft { mode = .idle }
         // The next time it opens may be another box, or the same one after the text was sent.
         last = nil
         swappable = nil
@@ -305,7 +353,7 @@ final class KeyboardViewController: UIInputViewController {
         case .recording:
             send(.stop)
             mode = .finishing
-        case .idle, .notice, .opening:
+        case .idle, .notice, .opening, .draft:
             #if DEBUG
                 if let sound = Scripted.sound {
                     Task { finish(raw: await SecondReading.read(fileAt: sound) ?? "not ready", id: UUID(), recordedHereAt: .now) }
@@ -394,8 +442,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func startRecordingHere() {
         learnFromCorrections()
-        swappable = nil
-        last = nil
+        nextTone = nil
         show(words: "")
         recordingHere = true
         recordingNumber += 1
@@ -404,7 +451,7 @@ final class KeyboardViewController: UIInputViewController {
         inKeyboard = recorder
         recorder.onEvent = { [weak self] event in self?.handle(event) }
         MemoryLog.note("mic-tapped")
-        Rewriter.getReady(for: tone)
+        Rewriter.getReady(for: draft?.tone ?? tone)
         recorder.start(dictionary: link?.readDictionary())
     }
 
@@ -469,13 +516,12 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func start() {
-        swappable = nil
-        last = nil
+        nextTone = nil
         knowsAppStopped = false
         link?.clearStartRequest()
         try? link?.keyboardSeen(at: .now)
         turn = send(.start)
-        Rewriter.getReady(for: tone)
+        Rewriter.getReady(for: draft?.tone ?? tone)
         show(words: "")
         mode = .waitingToRecord
     }
@@ -570,23 +616,72 @@ final class KeyboardViewController: UIInputViewController {
             } else if waited > 8 {
                 abandon("Saywell didn't answer. What you said is saved in the app.")
             }
-        case .cleaning:
+        case .cleaning, .draft:
             break
         }
     }
 
-    /// Tidies the transcript, puts it in the tone the speaker picked, and types it. If either
-    /// step fails, what the step before it made is typed, so nothing said is ever lost.
+    /// Tidies the transcript, puts it in the tone the speaker picked, and types or shows it. If
+    /// either step fails, what the step before it made is used, so nothing said is ever lost.
     private func finish(raw: String, id: UUID, recordedHereAt: Date? = nil) {
         memory?.set(id.uuidString, forKey: "lastTyped")
         learnFromCorrections()
         // Words this speaker is known to be misheard on are put right first.
-        let heard = DictateLink.place.readVoice().correct(raw, sense: typing.sense)
+        let voice = DictateLink.place.readVoice()
+        let all = voice.correct(raw, sense: typing.sense)
+        let command = SpokenCommand.find(in: raw, own: ownTones) ?? SpokenCommand.find(in: all.text, own: ownTones)
+        if let command, command.rest.isEmpty || command.order == .scratch {
+            // Kept in the app's history all the same.
+            if !command.rest.isEmpty, let recordedHereAt { save(raw: all.text, id: id, startedAt: recordedHereAt, result: nil) }
+            recordingHere = false
+            obey(command)
+            return
+        }
+        let heard = command.map { voice.correct($0.rest, sense: typing.sense) } ?? all
         show(words: heard.text)
         step = .clean
         untyped = recordedHereAt.map { (raw: heard.text, id: id, startedAt: $0) }
         mode = .cleaning
-        cleaning = Task { await tidyAndType(heard, id: id, recordedHereAt: recordedHereAt) }
+        cleaning = Task {
+            await tidyAndType(heard, said: command == nil ? nil : all.text, order: command?.order, id: id, recordedHereAt: recordedHereAt)
+        }
+    }
+
+    /// Does what was asked of Saywell itself, when nothing was said to type.
+    private func obey(_ command: SpokenCommand) {
+        mode = .idle
+        switch command.order {
+        case .scratch where !command.rest.isEmpty:
+            mode = .notice(thrownAway)
+        case .scratch:
+            if draft != nil {
+                throwDraftAway()
+            } else if var dictation = last, canChange(&dictation.typed) {
+                watch = nil
+                last = nil
+                swappable = nil
+                for _ in dictation.typed.text { textDocumentProxy.deleteBackward() }
+                mode = .notice("Taken out.")
+            } else {
+                mode = .notice("There is nothing to take out.")
+            }
+        case .exactWords:
+            if draft != nil {
+                showExactWords()
+            } else if swappable != nil {
+                useOriginal()
+            } else {
+                mode = .notice("There is nothing to put back.")
+            }
+        case .tone(let picked):
+            if draft != nil {
+                changeDraft(to: picked)
+            } else if !changeInBox(to: picked) {
+                tone = picked
+                mode = .notice("\(picked.title) is on from now.")
+            }
+        }
+        updateTyping()
     }
 
     /// Remembers which words of the last dictation were put right by hand.
@@ -634,18 +729,30 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Asks the AI once at most: a tone tidies the words along the way, and a short, clear message
     /// needs no AI at all.
-    private func tidyAndType(_ heard: VoiceMemory.Corrected, id: UUID, recordedHereAt: Date?) async {
+    private func tidyAndType(
+        _ heard: VoiceMemory.Corrected, said: String?, order: SpokenCommand.Order?, id: UUID, recordedHereAt: Date?
+    ) async {
         let started = Date.now
-        let picked = tone
+        let waiting = draft
+        // A spoken tone is for this message. A tapped one stays on.
+        var picked = nextTone ?? waiting?.tone ?? tone
+        if case .tone(let asked) = order { picked = asked }
+        // With more said to a text that waits, another tone is for all of it.
+        let changesAll = waiting.map { $0.tone != picked } ?? false
+        let isExact = order == .exactWords
+        let asksAI = canRewrite && !isExact
         // With an AI to ask, the unclear words are left for it to settle.
-        let doubts = canRewrite ? heard.doubts : []
-        var raw = canRewrite ? heard.text : heard.best
+        let doubts = asksAI ? heard.doubts : []
+        var raw = asksAI ? heard.text : heard.best
         var result = await quicklyTidied(raw)
         var cleaner: String? = RuleCleanup.name
         var isTidied = true
         var rewritten: String?
         var note: String?
-        if let style = picked.style, canRewrite {
+        if case .tone = order, picked.style != nil, !canRewrite {
+            note = "\(picked.title) needs Apple Intelligence or a Gemini key."
+        }
+        if let style = picked.style, asksAI, !changesAll {
             step = picked
             show(words: result.text)
             render()
@@ -654,9 +761,9 @@ final class KeyboardViewController: UIInputViewController {
                 rewritten = answer
                 note = remark
             case .failed(let why):
-                note = "\(why) Your own words were typed."
+                note = "\(why) These are your own words."
             }
-        } else if !doubts.isEmpty || !QuickTidy.isEnough(result.text) {
+        } else if !isExact, !(changesAll && picked.style != nil), !doubts.isEmpty || !QuickTidy.isEnough(result.text) {
             (result, cleaner) = await tidied(raw, doubts: doubts)
         }
         // The AI said nothing, so the likely words are taken.
@@ -665,9 +772,9 @@ final class KeyboardViewController: UIInputViewController {
             result = await quicklyTidied(raw)
         }
         // The AI was only asked for the tone, so Clean may still have something to do.
-        if picked.style != nil, canRewrite { isTidied = QuickTidy.isEnough(result.text) }
+        if isExact || (picked.style != nil && canRewrite) { isTidied = QuickTidy.isEnough(result.text) }
         guard !Task.isCancelled, mode == .cleaning else { return }
-        let text = rewritten ?? result.text
+        let text = isExact ? raw : rewritten ?? result.text
         // What the AI made of the unclear words counts as what was said.
         let settled = VoiceMemory.chosen(doubts, by: text)
         if !settled.isEmpty {
@@ -675,15 +782,12 @@ final class KeyboardViewController: UIInputViewController {
             result.text = VoiceMemory.settled(result.text, doubts: doubts, by: text)
         }
         let seconds = Date.now.timeIntervalSince(started)
-        MemoryLog.note(String(format: "typed tone=%@ by=%@ after=%.1fs%@", picked.rawValue, rewritten == nil ? cleaner ?? "-" : "ai", seconds, note == nil ? "" : " noted"))
+        MemoryLog.note(String(format: "ready tone=%@ by=%@ after=%.1fs%@", String(picked.key.prefix(7)), rewritten == nil ? cleaner ?? "-" : "ai", seconds, note == nil ? "" : " noted"))
         cleaning = nil
         untyped = nil
-        let typed = type(text)
-        let swapped = heard.swapped + (canRewrite ? [] : heard.likely)
+        let swapped = heard.swapped + (asksAI ? [] : heard.likely)
             + settled.map { Mishearing(heard: $0.heard, meant: $0.meant, isCertain: false) }
-        last = LastDictation(raw: raw, clean: result.text, isTidied: isTidied, typed: typed, swapped: swapped)
-        setSwap(typed: typed, raw: raw, isSame: text == raw)
-        watch = CorrectionWatch(typed: typed, heard: raw, swapped: swapped)
+        let ready = Draft(raw: raw, said: said, clean: result.text, isTidied: isTidied, swapped: swapped, tone: picked, text: text)
         let outcome = LinkResult(dictationID: id, run: result, cleanerName: cleaner, seconds: seconds)
         if let recordedHereAt {
             save(raw: raw, id: id, startedAt: recordedHereAt, result: outcome)
@@ -691,14 +795,113 @@ final class KeyboardViewController: UIInputViewController {
         } else {
             try? link?.writeResult(outcome)
         }
+        if waiting != nil || showsFirst {
+            var whole = waiting?.adding(ready) ?? ready
+            if isExact { whole.text = whole.raw }
+            draft = whole
+            emojiMode = .off
+        } else {
+            putIn(ready)
+        }
         if let note { mode = .notice(note) } else { mode = .idle }
+        if changesAll, !isExact { changeDraft(to: picked) }
         updateTyping()
     }
 
     /// Lets the arrow put the exact words back, unless they are what was typed.
-    private func setSwap(typed: String, raw: String, isSame: Bool) {
-        swappable = isSame ? nil : (typed: TypedText(typed), raw: raw)
+    private func setSwap(typed: String, for words: Draft) {
+        var others: [String] = []
+        for other in [words.raw, words.said] where other != words.text && !others.contains(other) { others.append(other) }
+        swappable = others.isEmpty ? nil : (typed: TypedText(typed), others: others)
         lastTypedAt = .now
+    }
+
+    // MARK: Seeing the text first
+
+    /// Whether a finished text is shown before it goes into this box.
+    private var showsFirst: Bool {
+        switch Brain.showsFirst {
+        case .always: true
+        case .games: isGame
+        case .never: false
+        }
+    }
+
+    /// Puts a finished dictation in the box, where it can still be changed for a while.
+    private func putIn(_ words: Draft) {
+        let typed = type(words.text)
+        last = (words, TypedText(typed))
+        setSwap(typed: typed, for: words)
+        watch = CorrectionWatch(typed: typed, heard: words.raw, swapped: words.swapped)
+    }
+
+    private func useDraft(sends: Bool) {
+        guard let ready = draft, rewriting == nil else { return }
+        draft = nil
+        mode = .idle
+        putIn(ready)
+        updateTyping()
+        // A second tap must not land on the key that is there now.
+        keyPad.isUserInteractionEnabled = false
+        Task { [weak self] in
+            if sends {
+                // A game gets the words first, and Return in its next picture.
+                try? await Task.sleep(for: .milliseconds(200))
+                // Not when the keyboard closed, or when something else was tapped meanwhile.
+                if let self, self.timer != nil, self.mode == .idle, self.last?.words == ready {
+                    self.last = nil
+                    self.swappable = nil
+                    self.pressReturn()
+                    self.updateTyping()
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.keyPad.isUserInteractionEnabled = true
+        }
+    }
+
+    private func showExactWords() {
+        guard rewriting == nil, let exact = draft?.exactWords else { return }
+        draft?.text = exact
+        mode = .idle
+    }
+
+    /// Throws away the text that waits, or first only stops the tone that is being made of it.
+    private func throwDraftAway() {
+        if rewriting != nil {
+            rewriting?.cancel()
+            rewriting = nil
+            mode = .idle
+            return
+        }
+        draft = nil
+        mode = .notice(thrownAway)
+        updateTyping()
+    }
+
+    private var thrownAway: String { link == nil ? "Thrown away." : "Thrown away. The app's history still has it." }
+
+    private func changeDraft(to picked: Tone) {
+        guard let current = draft else { return }
+        func apply(_ text: String) {
+            draft?.text = text
+            draft?.tone = picked
+            mode = .idle
+        }
+        if let style = picked.style {
+            runRewrite(current.clean, style: style, isTone: true, apply: apply)
+        } else if current.isTidied {
+            apply(current.clean)
+        } else {
+            run { [weak self] in
+                guard let result = await self?.tidied(current.raw).result else { return .failed("") }
+                return .done(result.text, note: nil)
+            } apply: { [weak self] text in
+                self?.draft?.clean = text
+                self?.draft?.isTidied = true
+                apply(text)
+            }
+        }
     }
 
     /// Lets the last dictation note that the box has shown it, so that an empty box later on is
@@ -757,17 +960,20 @@ final class KeyboardViewController: UIInputViewController {
         if !isNewGameMessage, let last = proxy.documentContextBeforeInput?.last, !last.isWhitespace { text = " " + text }
         isUntouched = false
         proxy.insertText(text)
+        if needsOneLine { returnRests = .now + 0.6 }
         return text
     }
 
     /// Swaps the text just typed for the exact words that were said. Only while it is still the
     /// last thing in the box.
     private func useOriginal() {
-        guard var swap = swappable else { return }
+        guard var swap = swappable, let exact = swap.others.first else { return }
         swappable = nil
         last = nil
         guard canChange(&swap.typed) else { return }
-        replace(swap.typed.text, with: swap.raw)
+        let typed = replace(swap.typed.text, with: exact)
+        // A part that was wrongly taken for a command is one more tap away.
+        if swap.others.count > 1 { swappable = (typed: TypedText(typed), others: Array(swap.others.dropFirst())) }
         updateTyping()
     }
 
@@ -779,13 +985,14 @@ final class KeyboardViewController: UIInputViewController {
         for _ in old { proxy.deleteBackward() }
         let typed = (old.hasPrefix(" ") ? " " : "") + (needsOneLine ? OneLine.flatten(new) : new)
         proxy.insertText(typed)
+        if needsOneLine { returnRests = .now + 0.6 }
         return typed
     }
 
     // MARK: Tones
 
-    /// Picks the tone for what is said from now on, and puts the last dictation in it too while
-    /// it is still in the box. Works without selecting anything, which games don't allow.
+    /// Picks the tone for what is said from now on. The text that waits to be put in changes too, or
+    /// else the last dictation while it is still in the box.
     private func toneTapped(_ picked: Tone) {
         guard rewriting == nil, mode != .finishing, mode != .cleaning else { return }
         tone = picked
@@ -793,51 +1000,61 @@ final class KeyboardViewController: UIInputViewController {
         defer { render() }
         // While recording, the pick is simply used when the words are typed.
         guard !isBusy else {
+            nextTone = picked
             Rewriter.getReady(for: picked)
             return
         }
+        if draft != nil { changeDraft(to: picked) } else { _ = changeInBox(to: picked) }
+    }
+
+    /// Changes the text that is selected, or else the last dictation where it stands. That works
+    /// without selecting anything, which games don't allow. False when there is nothing to change.
+    private func changeInBox(to picked: Tone) -> Bool {
         if let selected = textDocumentProxy.selectedText,
             !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
             rewriteSelection(selected, style: picked.style ?? .fix)
-            return
+            return true
         }
-        guard var dictation = last else { return }
+        guard var dictation = last else { return false }
         guard canChange(&dictation.typed) else {
             last = nil
-            return
+            return false
         }
         last = dictation
+        let words = dictation.words
         if let style = picked.style {
-            runRewrite(dictation.clean, style: style, isTone: true) { [weak self] result in self?.change(to: result) }
-        } else if dictation.isTidied {
-            change(to: dictation.clean)
+            runRewrite(words.clean, style: style, isTone: true) { [weak self] result in self?.change(to: result, in: picked) }
+        } else if words.isTidied {
+            change(to: words.clean, in: picked)
         } else {
             run { [weak self] in
-                guard let result = await self?.tidied(dictation.raw).result else { return .failed("") }
+                guard let result = await self?.tidied(words.raw).result else { return .failed("") }
                 return .done(result.text, note: nil)
             } apply: { [weak self] result in
                 // It may have been sent meanwhile, and then there is nothing left to change.
-                guard let self, let current = self.last, current.raw == dictation.raw else { return }
-                var next = LastDictation(raw: current.raw, clean: result, typed: current.typed.text, swapped: current.swapped)
-                next.typed = current.typed
-                self.last = next
-                self.change(to: result)
+                guard let self, self.last?.words.raw == words.raw else { return }
+                self.last?.words.clean = result
+                self.last?.words.isTidied = true
+                self.change(to: result, in: picked)
             }
         }
+        return true
     }
 
     /// Puts another version of the last dictation where it stands.
-    private func change(to text: String) {
+    private func change(to text: String, in picked: Tone) {
         guard var dictation = last, canChange(&dictation.typed) else {
             last = nil
             return
         }
         let typed = replace(dictation.typed.text, with: text)
-        watch = CorrectionWatch(typed: typed, heard: dictation.raw, swapped: dictation.swapped)
-        last = LastDictation(
-            raw: dictation.raw, clean: dictation.clean, isTidied: dictation.isTidied, typed: typed, swapped: dictation.swapped)
-        setSwap(typed: typed, raw: dictation.raw, isSame: text == dictation.raw)
+        var words = dictation.words
+        words.text = text
+        words.tone = picked
+        watch = CorrectionWatch(typed: typed, heard: words.raw, swapped: words.swapped)
+        last = (words, TypedText(typed))
+        setSwap(typed: typed, for: words)
         updateTyping()
     }
 
@@ -947,6 +1164,7 @@ final class KeyboardViewController: UIInputViewController {
             emojiMode = .browsing
             return
         }
+        if key == .ret, Date.now < returnRests { return }
         swappable = nil
         // The words are being changed by hand now, so the dictation is no longer the last thing typed.
         last = nil
@@ -985,12 +1203,7 @@ final class KeyboardViewController: UIInputViewController {
             }
             if keyPad.face != .letters { keyPad.face = .letters }
         case .ret:
-            // Where Return sends, the message is finished as it stands.
-            followCorrections()
-            if needsOneLine { learnFromCorrections() }
-            proxy.insertText("\n")
-            // In a game that sent the message.
-            isUntouched = true
+            pressReturn()
         case .delete:
             if !undoCorrection() { proxy.deleteBackward() }
         case .deleteWord:
@@ -1005,6 +1218,29 @@ final class KeyboardViewController: UIInputViewController {
         updateTyping()
     }
 
+    private func pressReturn() {
+        // Where Return sends, the message is finished as it stands.
+        followCorrections()
+        if needsOneLine { learnFromCorrections() }
+        textDocumentProxy.insertText("\n")
+        // In a game that sent the message.
+        isUntouched = true
+    }
+
+    /// True where Return sends the message.
+    private var returnSends: Bool {
+        textDocumentProxy.returnKeyType == .send || OneLine.looksLikeGame(before: textDocumentProxy.documentContextBeforeInput)
+    }
+
+    /// Writes on the Return key what it does here. A game doesn't tell, but there it sends too.
+    private func nameReturn() {
+        let title = returnSends ? "send" : ReturnKeyLabel.title(for: textDocumentProxy.returnKeyType)
+        keyPad.returnTitle = title
+        guard title != barReturn.title(for: .normal) || (title == nil && barReturn.image(for: .normal) == nil) else { return }
+        barReturn.setTitle(title, for: .normal)
+        barReturn.setImage(title == nil ? UIImage(systemName: "return") : nil, for: .normal)
+    }
+
     // MARK: Rewriting
 
     private func rewriteSelection(_ selected: String, style: Rewrite.Style) {
@@ -1015,7 +1251,7 @@ final class KeyboardViewController: UIInputViewController {
             self.learnFromCorrections()
             // Typing over a selection replaces it.
             self.textDocumentProxy.insertText(result)
-            self.setSwap(typed: result, raw: selected, isSame: false)
+            self.setSwap(typed: result, for: Draft(raw: selected, clean: selected, text: result))
         }
     }
 
@@ -1139,6 +1375,7 @@ final class KeyboardViewController: UIInputViewController {
         let before = proxy.documentContextBeforeInput
         noteWhatTheBoxShows(before)
         followCorrections()
+        nameReturn()
         if isUntouched { earlierMessages = before }
         // Another box can want another size.
         if isWide, size != shownSize { view.setNeedsLayout() }
@@ -1160,7 +1397,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func showSuggestions(for word: String) {
         suggestionRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        guard mode == .idle else { return }
+        guard mode == .idle || (mode == .draft && !isWide) else { return }
         if rewriting != nil {
             let working = UILabel()
             working.text = "Rewriting…"
@@ -1186,22 +1423,12 @@ final class KeyboardViewController: UIInputViewController {
         }
         // A narrow bar has no room for the tones all the time, so they take the suggestions'
         // place while the last dictation can still be changed.
-        if !isWide, canRewrite, last != nil {
-            // The logo's blue is too light for words on the light keyboard.
-            let picked =
-                traitCollection.userInterfaceStyle == .dark ? Self.accent : UIColor(red: 0.03, green: 0.36, blue: 0.51, alpha: 1)
-            for tone in Tone.allCases {
-                let button = UIButton(type: .system)
-                button.setTitle(tone.title, for: .normal)
-                button.titleLabel?.font = .systemFont(ofSize: 15, weight: tone == self.tone ? .bold : .regular)
-                button.titleLabel?.adjustsFontSizeToFitWidth = true
-                button.titleLabel?.minimumScaleFactor = 0.65
-                button.tintColor = tone == self.tone ? picked : .label
-                button.addAction(UIAction { [weak self] _ in self?.toneTapped(tone) }, for: .touchUpInside)
-                suggestionRow.addArrangedSubview(button)
-            }
+        if !isWide, canRewrite, last != nil || draft != nil {
+            suggestionRow.addArrangedSubview(narrowTones)
+            narrowTones.show(tones, picked: draft?.tone ?? tone, isEnabled: true)
             return
         }
+        if mode == .draft { return }
         let found = typing.suggestions(
             for: word, previous: previousWord, keys: letterKeys, autocorrects: autocorrects, smartQuotes: smartQuotes)
         guard !found.isEmpty else { return }
@@ -1267,10 +1494,19 @@ final class KeyboardViewController: UIInputViewController {
 
     private func render() {
         let busy = isBusy
-        keyPad.isHidden = busy || emojiMode == .browsing
-        emojiPanel?.isHidden = busy || emojiMode != .browsing
-        emojiSearch?.isHidden = busy || emojiMode != .searching
-        barContents.forEach { $0.isHidden = emojiMode == .searching && !busy }
+        let isDraft = mode == .draft
+        makeRoom()
+        keyPad.isHidden = busy || isDraft || emojiMode == .browsing
+        emojiPanel?.isHidden = busy || isDraft || emojiMode != .browsing
+        emojiSearch?.isHidden = busy || isDraft || emojiMode != .searching
+        barContents.forEach { $0.isHidden = emojiMode == .searching && !busy && !isDraft }
+        draftView.isHidden = !isDraft
+        if isDraft, let draft {
+            draftView.content = .init(
+                text: needsOneLine ? OneLine.flatten(draft.text) : draft.text,
+                note: draftNote ?? "Not in the message yet. Tap the mic to add more.", isWorking: rewriting != nil, canSend: returnSends,
+                hasExactWords: draft.exactWords != nil)
+        }
         if emojiMode == .searching {
             keyPad.face = .letters
             keyPad.shift = .off
@@ -1282,21 +1518,15 @@ final class KeyboardViewController: UIInputViewController {
         // With the keys away, the bar has to do what matters most.
         let isBar = shownSize == .bar
         hide.isHidden = busy || !isBar
-        barDelete.isHidden = busy || !isBar
-        barReturn.isHidden = busy || !isBar
+        barDelete.isHidden = busy || isDraft || !isBar
+        barReturn.isHidden = busy || isDraft || !isBar
         barWave.isHidden = !busy || !isBar
-        shrink.isHidden = busy || !isWide || shownSize.smaller == nil
-        grow.isHidden = busy || !isWide || shownSize.bigger == nil
-        undo.isHidden = busy || swappable == nil
-        toneBar.isHidden = !isWide || !canRewrite || (emojiMode == .searching && !busy)
+        shrink.isHidden = busy || isDraft || !isWide || shownSize.smaller == nil
+        grow.isHidden = busy || isDraft || !isWide || shownSize.bigger == nil
+        undo.isHidden = busy || isDraft || swappable == nil
+        toneBar.isHidden = !isWide || !canRewrite || (emojiMode == .searching && !busy && !isDraft)
         let toneIsFixed = mode == .finishing || mode == .cleaning || rewriting != nil
-        for (tone, button) in toneButtons {
-            let isPicked = tone == self.tone
-            button.configuration?.baseBackgroundColor = isPicked ? Self.accent : .tertiarySystemFill
-            button.configuration?.baseForegroundColor = isPicked ? .black : .label
-            button.isEnabled = !toneIsFixed
-            button.accessibilityTraits = isPicked ? [.button, .selected] : .button
-        }
+        toneBar.show(tones, picked: (busy ? nextTone : nil) ?? draft?.tone ?? tone, isEnabled: !toneIsFixed)
         done.isEnabled = mode == .recording || (mode == .waitingToRecord && recordingHere)
         let working = mode == .finishing || mode == .cleaning
         done.configuration?.image = working ? nil : UIImage(systemName: "checkmark")
@@ -1334,6 +1564,7 @@ final class KeyboardViewController: UIInputViewController {
             }
         case .opening: note = "Opening Saywell. Come back here when it says listening."
         case .notice(let text): note = text
+        case .draft: break
         case .waitingToRecord: status.text = "Starting"
         case .recording: status.text = "Listening"
         case .finishing: status.text = "Finishing"
@@ -1511,23 +1742,11 @@ final class KeyboardViewController: UIInputViewController {
 
         mic.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(showHealth(_:))))
 
-        toneBar.axis = .horizontal
-        toneBar.spacing = 6
-        toneBar.alignment = .center
-        for tone in Tone.allCases {
-            var look = UIButton.Configuration.filled()
-            look.cornerStyle = .capsule
-            look.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 13, bottom: 7, trailing: 13)
-            look.attributedTitle = AttributedString(
-                tone.title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .medium)]))
-            let button = UIButton(configuration: look, primaryAction: UIAction { [weak self] _ in self?.toneTapped(tone) })
-            button.accessibilityIdentifier = "tone-\(tone.rawValue)"
-            // As wide as its word, so what is left goes to the suggestions.
-            button.setContentCompressionResistancePriority(.required, for: .horizontal)
-            button.setContentHuggingPriority(.required, for: .horizontal)
-            toneButtons[tone] = button
-            toneBar.addArrangedSubview(button)
-        }
+        for strip in [toneBar, narrowTones] { strip.onPick = { [weak self] tone in self?.toneTapped(tone) } }
+        draftView.onPut = { [weak self] in self?.useDraft(sends: false) }
+        draftView.onSend = { [weak self] in self?.useDraft(sends: true) }
+        draftView.onExactWords = { [weak self] in self?.showExactWords() }
+        draftView.onThrowAway = { [weak self] in self?.throwDraftAway() }
 
         suggestionRow.axis = .horizontal
         suggestionRow.distribution = .fillEqually
@@ -1637,7 +1856,7 @@ final class KeyboardViewController: UIInputViewController {
         }
 
         let keys = keysView
-        var keyViews: [UIView] = [keyPad, panel]
+        var keyViews: [UIView] = [keyPad, panel, draftView]
         if let emojiPanel {
             keyViews.append(emojiPanel)
             emojiPanel.isHidden = true
@@ -1687,6 +1906,8 @@ final class KeyboardViewController: UIInputViewController {
                 return snug
             }(),
             trailing.widthAnchor.constraint(equalToConstant: 52),
+            // However many tones there are, some room is left for the suggestions.
+            toneBar.widthAnchor.constraint(lessThanOrEqualTo: bar.widthAnchor, multiplier: 0.52),
             panelStack.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
             panelStack.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16),
             panelStack.centerYAnchor.constraint(equalTo: panel.centerYAnchor),

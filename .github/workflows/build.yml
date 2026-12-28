@@ -64,6 +64,8 @@ jobs:
             tests: testTonesInAGame testTheNextMessageInAGame
           - part: sizes
             tests: testKeyboardSizes testHidingTheKeyboard --dark testKeyboardSizes
+          - part: first
+            tests: testSpokenCommands testSeeingItFirst --dark testSeeingItFirst
           - part: pages
             tests: testSetupAndSettings testEveryPage --dark testEveryPage
           - part: voice
