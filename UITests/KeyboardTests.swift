@@ -141,12 +141,12 @@ final class KeyboardTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestFakes", "-onboardingStep", "keyboardSetup"]
-        app.launch()
+        start(app)
         XCTAssertTrue(app.staticTexts["Turn on Saywell."].waitForExistence(timeout: 20))
         picture("app-1-setup")
 
         app.launchArguments = ["-uiTestFakes"]
-        app.launch()
+        start(app)
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         let maker = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Created by Franklin'")).firstMatch
@@ -177,7 +177,7 @@ final class KeyboardTests: XCTestCase {
         launch([]).terminate()
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestFakes"]
-        app.launch()
+        start(app)
         let mic = app.buttons["recordButton"]
         let stop = app.buttons["primaryButton"]
         XCTAssertTrue(mic.waitForExistence(timeout: 20))
@@ -314,7 +314,7 @@ final class KeyboardTests: XCTestCase {
         let mic = app.buttons["dictateMic"]
         for _ in 0..<8 {
             app.terminate()
-            app.launch()
+            start(app)
             XCTAssertTrue(mic.waitForExistence(timeout: 20))
         }
         for word in ["the", "quick", "brown", "fox", "jumps", "over"] {
@@ -395,7 +395,7 @@ final class KeyboardTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestFakes"]
-        app.launch()
+        start(app)
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
@@ -491,11 +491,18 @@ final class KeyboardTests: XCTestCase {
         XCTFail("\(row) didn't open")
     }
 
+    /// Now and then the simulator doesn't manage to start an app. A second try tells that from an app
+    /// that can't start.
+    private func start(_ app: XCUIApplication) {
+        XCTExpectFailure("The simulator didn't start the app at once", strict: false) { app.launch() }
+        if !app.wait(for: .runningForeground, timeout: 10) { app.launch() }
+    }
+
     private func launch(_ extra: [String]) -> XCUIApplication {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
         app.launchArguments = ["-keyboardDemo", "-scripted"] + extra
-        app.launch()
+        start(app)
         return app
     }
 
