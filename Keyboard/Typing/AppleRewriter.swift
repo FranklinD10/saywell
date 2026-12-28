@@ -1,4 +1,5 @@
 import DictationCore
+import Foundation
 import FoundationModels
 
 /// Rewrites text with Apple's on-device model, which runs inside the keyboard.
