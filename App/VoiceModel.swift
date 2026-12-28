@@ -178,7 +178,10 @@ final class VoiceModel {
         save()
         if let best = SpeechEngine(id: EngineScore.pick(scores, current: engine.id)) { set(best) }
         await relearn()
-        if !isScripted { await SpeechEngine.letGo(except: [engine, .standard]) }
+        if !isScripted {
+            await SpeechEngine.letGo(except: [engine, .standard])
+            await OpenSpeech.letGo()
+        }
     }
 
     private func prepare(_ engine: SpeechEngine) async {
@@ -212,6 +215,42 @@ final class VoiceModel {
         await prepare(new)
         set(new)
         await relearn()
+    }
+
+    // MARK: The open engine
+
+    /// How far the download is, from 0 to 1. Nil when nothing is being fetched.
+    private(set) var download: Double?
+    private(set) var downloadFailed = false
+    private(set) var hasOpenEngine = OpenSpeech.isInstalled
+    @ObservationIgnored private var downloading: Task<Void, Never>?
+
+    /// Fetches the open engine and, when the test's lines are there, lets it compete at once.
+    func addOpenEngine() {
+        guard downloading == nil, progress == nil else { return }
+        (download, downloadFailed) = (0, false)
+        downloading = Task {
+            do {
+                try await OpenSpeech.download { part in Task { @MainActor in if self.download != nil { self.download = part } } }
+            } catch {
+                downloadFailed = !Task.isCancelled
+            }
+            hasOpenEngine = OpenSpeech.isInstalled
+            (download, downloading) = (nil, nil)
+            if hasOpenEngine, count(of: .test) == ReadingSet.test.lines.count { await compare() }
+        }
+    }
+
+    func stopDownload() { downloading?.cancel() }
+
+    func removeOpenEngine() async {
+        guard progress == nil, downloading == nil else { return }
+        if engine == .cohere { await use(scores.compactMap { SpeechEngine(id: $0.engine) }.first { $0 != .cohere } ?? .standard) }
+        await OpenSpeech.letGo()
+        OpenSpeech.remove()
+        hasOpenEngine = false
+        saved.scores.removeAll { $0.engine == SpeechEngine.cohere.id }
+        save()
     }
 
     // MARK: Learning

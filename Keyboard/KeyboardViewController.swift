@@ -158,6 +158,11 @@ final class KeyboardViewController: UIInputViewController {
         if mode == .opening { mode = .idle }
         isUntouched = true
         earlierMessages = nil
+        Task { [weak self] in
+            // Once the keyboard is up and nobody is dictating.
+            try? await Task.sleep(for: .seconds(2))
+            if let self, self.timer != nil, !self.isBusy { SecondReading.warmUp() }
+        }
         // A recording with no keyboard driving it (this one was restarted mid-dictation):
         // end it. The app keeps what was said.
         if mode == .idle, let state = link?.readState(), state.phase == .recording, state.isListening(now: .now) {
@@ -227,6 +232,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        SecondReading.keyboardCloses()
         learnFromCorrections()
         // The next time it opens may be another box, or the same one after the text was sent.
         last = nil

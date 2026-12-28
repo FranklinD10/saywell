@@ -22,6 +22,7 @@ struct VoiceView: View {
                 }
             }
             test
+            openEngine
             practice
             learned
             recordings
@@ -108,6 +109,48 @@ struct VoiceView: View {
         let (done, all) = (voice.count(of: .test), ReadingSet.test.lines.count)
         if done == 0 { return "Start the voice test" }
         return done < all ? "Go on from line \(done + 1)" : "Read the lines again"
+    }
+
+    // MARK: The open engine
+
+    private var openEngine: some View {
+        Section {
+            if let download = voice.download {
+                VStack(alignment: .leading, spacing: 8) {
+                    ProgressView(value: download).tint(Theme.accent)
+                    HStack {
+                        Text("Downloading. Keep Saywell open.").font(.subheadline).foregroundStyle(Theme.secondary)
+                        Spacer(minLength: 12)
+                        Button("Stop") { voice.stopDownload() }
+                    }
+                }
+                .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+                .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+            } else if voice.hasOpenEngine {
+                LabeledContent("Cohere", value: "On this device, \(OpenSpeech.size)")
+                Button("Remove it", role: .destructive) { Task { await voice.removeOpenEngine() } }.disabled(voice.progress != nil)
+            } else {
+                Button {
+                    voice.addOpenEngine()
+                } label: {
+                    LabeledContent {
+                        Text(OpenSpeech.size)
+                    } label: {
+                        Label("Add Cohere to the test", systemImage: "arrow.down.circle")
+                    }
+                }
+                .disabled(voice.progress != nil)
+                .accessibilityIdentifier("addOpenEngine")
+                if voice.downloadFailed {
+                    Text("The download stopped. Check the internet connection and try again: it goes on where it was.")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                }
+            }
+        } header: {
+            Text("One more engine")
+        } footer: {
+            Text("A free engine that isn't Apple's and can be better with some accents. It runs on this device too, so your voice still isn't sent anywhere. While Saywell records in the background for the keyboard, Apple's does the listening.")
+        }
     }
 
     // MARK: More lines

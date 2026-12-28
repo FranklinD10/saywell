@@ -59,3 +59,14 @@ One of the two cleanup models Dictate can download is S1-mini by Superwhisper, h
 > any use, distribution, or integration of this model, whether unmodified or as part of a derivative work or product, must continue to identify it by its original name, "S1-mini" by "Superwhisper", using that exact capitalization, regardless of any other name under which the model or a product incorporating it is marketed or distributed.
 
 S1-mini is fine-tuned from Qwen3-0.6B (Apache License 2.0).
+
+## FluidAudio
+
+Runs the open speech engine, https://github.com/FluidInference/FluidAudio, under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Used unchanged.
+
+## Cohere Transcribe 2.0 Nano
+
+The open speech engine people can add in the app, https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano,
+under the Apache License 2.0. The app downloads FluidInference's Core ML version of it
+(https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml). It is not part of this repository.

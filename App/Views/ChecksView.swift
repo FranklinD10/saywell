@@ -88,6 +88,9 @@ struct ChecksView: View {
                 detail: !SpeechTranscriber.isAvailable
                     ? "Not on this device" : (hasEnglish == false ? "Ready, English downloads on first use" : "Ready")),
             Check(id: "Speech engine", isFine: true, detail: SpeechEngine.current.title),
+            Check(
+                id: "In the keyboard", isFine: SpeechEngine.current != .cohere || secondReading?.hasPrefix("Too little") != true,
+                detail: SpeechEngine.current == .cohere ? secondReading ?? "Not used yet" : "The same engine"),
             Check(id: "Words learned", isFine: true, detail: DictateLink.place.readVoice().learned.count.formatted()),
             Check(id: "Apple's AI", isFine: apple.isFine, detail: apple.detail),
             Check(
@@ -103,6 +106,9 @@ struct ChecksView: View {
         ]
         memory = Self.memoryLog()
     }
+
+    /// What the keyboard says about the open engine.
+    private var secondReading: String? { DictateLink.defaults.string(forKey: "secondReading") }
 
     private static var appleIntelligence: (isFine: Bool, detail: String) {
         switch AppleCleaner.model.availability {
