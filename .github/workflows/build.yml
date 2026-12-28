@@ -51,7 +51,7 @@ jobs:
           - part: app
             tests: testTonesInAnOrdinaryBox testASentMessageStaysSent testSetupAndSettings
           - part: game
-            tests: testTonesInAGame testTheNextMessageInAGame
+            tests: testTonesInAGame testTheNextMessageInAGame testBothLooks
     steps:
       - uses: actions/checkout@v7
       - run: brew install --quiet xcodegen && xcodegen generate

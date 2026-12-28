@@ -169,12 +169,13 @@ struct RootView: View {
                     .id(id)
             } else {
                 // The left page already says there is nothing yet. This one only says what it is for.
-                Text("What you say opens on this page.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(24)
-                    .frame(width: CGFloat(split.right), alignment: .leading)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                VStack(spacing: 10) {
+                    Image(systemName: "text.quote").font(.system(size: 40)).foregroundStyle(Theme.accentText)
+                    Text("Your words open here").font(Theme.display(22, weight: .semibold)).foregroundStyle(Theme.text)
+                }
+                .accessibilityElement(children: .combine)
+                .frame(width: CGFloat(split.right))
+                .frame(maxHeight: .infinity)
             }
         }
         .transition(.opacity)

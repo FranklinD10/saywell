@@ -148,6 +148,8 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
     /// Opens the microphone again after the hardware changed, if it is held open for the
     /// keyboard. What was being said is kept.
     private func engineStopped(_ engine: ObjectIdentifier) async {
+        // It can stop while it is still being opened, so this waits until that is done.
+        opening.withLock {}
         guard lock.withLock({ microphone.map { ObjectIdentifier($0.engine) } == engine }) else { return }
         guard lock.withLock({ keepsMicrophoneOpen }) else {
             await microphoneWasLost()
