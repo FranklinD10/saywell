@@ -62,11 +62,13 @@ final class TypingAssistant {
     private let memory: UserDefaults?
     private var checker = SystemSpellChecker(known: [])
     /// The English word model, memory-mapped (about 3.6 MB of file, little of it resident).
-    private let english = EnglishTyping()
+    private var english: EnglishTyping?
     /// Judges which of two words fits a sentence.
     var sense: WordSense { WordSense(english) }
     /// The emoji catalog, memory-mapped; read for the panel and for the strip's emoji.
-    let emojiIndex = EmojiIndex()
+    private(set) var emojiIndex: EmojiIndex?
+    /// Both are read once for as long as iOS keeps the keyboard's process, and away from the keys.
+    private static var library: (english: EnglishTyping?, emoji: EmojiIndex?)?
     /// Where each letter of the word being typed was tapped. Empty when the word wasn't typed
     /// here letter by letter (pasted, dictated, typed before the keyboard opened).
     private var taps: [CGPoint] = []
@@ -75,6 +77,16 @@ final class TypingAssistant {
     init(memory: UserDefaults?) {
         self.memory = memory
         kept = Set(memory?.stringArray(forKey: "keyboard.keptWords") ?? [])
+        if let library = Self.library {
+            (english, emojiIndex) = library
+            return
+        }
+        Task { [weak self] in
+            let read = await Task.detached(priority: .userInitiated) { (english: EnglishTyping(), emoji: EmojiIndex()) }.value
+            Self.library = read
+            self?.english = read.english
+            self?.emojiIndex = read.emoji
+        }
     }
 
     /// Reads the user's text replacements and contact names. Needs no Full Access.
@@ -236,8 +248,9 @@ final class TypingAssistant {
         names.filter { $0.hasPrefix(lower) && $0 != lower }.sorted().prefix(2)
             .map { $0.prefix(1).uppercased() + $0.dropFirst() }.forEach(add)
         english?.completions(of: word, after: previous, limit: 3).map(shaped).forEach(add)
-        if !checker.isWord(word) { checker.guesses(for: word).map(shaped).forEach(add) }
-        checker.completions(for: word).map(shaped).forEach(add)
+        // Apple's spell checker is slow at these, so it is only asked while there is room.
+        if others.count < 3, !checker.isWord(word) { checker.guesses(for: word).map(shaped).forEach(add) }
+        if others.count < 3 { checker.completions(for: word).map(shaped).forEach(add) }
         return Suggestions(others: others)
     }
 }

@@ -2,6 +2,12 @@ import Testing
 @testable import DictationCore
 
 @Suite struct DraftTests {
+    @Test func moreWordsMakeEveryToneNew() {
+        var first = Draft(raw: "I am late", clean: "I am late.", tone: .formal, text: "I will be late.")
+        first.made[Tone.formal.key] = first.text
+        #expect(first.adding(Draft(raw: "sorry", clean: "Sorry.", text: "Sorry.")).made.isEmpty)
+    }
+
     @Test func theArrowGoesBackStepByStep() {
         var draft = Draft(raw: "um i am late", said: "um i am late make it formal", clean: "I am late", tone: .formal, text: "I am running late.")
         #expect(draft.exactWords == "um i am late")

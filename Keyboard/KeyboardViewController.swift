@@ -178,7 +178,12 @@ final class KeyboardViewController: UIInputViewController {
     /// A rewrite under way, shown in the bar and cancelled if the keyboard goes.
     private var rewriting: Task<Void, Never>?
     /// The last text typed and the words the arrow puts in its place, one after the other.
-    private var swappable: (typed: TypedText, others: [String])? { didSet { render() } }
+    private var swappable: (typed: TypedText, others: [String])? {
+        didSet { if swappable != nil || oldValue != nil { render() } }
+    }
+    /// The suggestions for the last key, a moment later: the next key goes first.
+    private var suggesting: Task<Void, Never>?
+    private static let warmedUp = Task.detached(priority: .utility) { await WarmUp.run() }
 
     private static let accent = KeyPad.accent
 
@@ -249,6 +254,8 @@ final class KeyboardViewController: UIInputViewController {
         if mode == .opening { mode = .idle }
         if let left = Self.left, Date.now.timeIntervalSince(left.at) < 120 {
             draft = left.draft
+            // The user may have changed a tone in the app meanwhile.
+            draft?.made = [:]
             mode = .idle
         }
         Self.left = nil
@@ -260,6 +267,7 @@ final class KeyboardViewController: UIInputViewController {
             if let self, self.timer != nil, !self.isBusy { SecondReading.warmUp() }
         }
         Task { [weak self] in await self?.prepareMicrophone() }
+        _ = Self.warmedUp
         // A recording with no keyboard driving it (this one was restarted mid-dictation):
         // end it. The app keeps what was said.
         if mode == .idle, let state = link?.readState(), state.phase == .recording, state.isListening(now: .now) {
@@ -967,7 +975,8 @@ final class KeyboardViewController: UIInputViewController {
         stoppedAt = nil
         let swapped = heard.swapped + (asksAI ? [] : heard.likely)
             + settled.map { Mishearing(heard: $0.heard, meant: $0.meant, isCertain: false) }
-        let ready = Draft(raw: raw, said: said, clean: result.text, isTidied: isTidied, swapped: swapped, tone: picked, text: text)
+        var ready = Draft(raw: raw, said: said, clean: result.text, isTidied: isTidied, swapped: swapped, tone: picked, text: text)
+        if rewritten != nil { ready.made[picked.key] = text }
         let outcome = LinkResult(dictationID: id, run: result, cleanerName: cleaner, seconds: seconds)
         if let recordedHereAt {
             save(raw: raw, id: id, startedAt: recordedHereAt, result: outcome)
@@ -1076,8 +1085,13 @@ final class KeyboardViewController: UIInputViewController {
             draft?.tone = picked
             mode = .idle
         }
-        if let style = picked.style {
-            runRewrite(current.clean, style: style, isTone: true, apply: apply)
+        if let known = current.made[picked.key] {
+            apply(known)
+        } else if let style = picked.style {
+            runRewrite(current.clean, style: style, isTone: true) { [weak self] text in
+                apply(text)
+                self?.draft?.made[picked.key] = text
+            }
         } else if current.isTidied {
             apply(current.clean)
         } else {
@@ -1219,7 +1233,9 @@ final class KeyboardViewController: UIInputViewController {
         }
         last = dictation
         let words = dictation.words
-        if let style = picked.style {
+        if let known = words.made[picked.key] {
+            change(to: known, in: picked)
+        } else if let style = picked.style {
             runRewrite(words.clean, style: style, isTone: true) { [weak self] result in self?.change(to: result, in: picked) }
         } else if words.isTidied {
             change(to: words.clean, in: picked)
@@ -1248,6 +1264,7 @@ final class KeyboardViewController: UIInputViewController {
         var words = dictation.words
         words.text = text
         words.tone = picked
+        if picked.style != nil { words.made[picked.key] = text }
         watch = CorrectionWatch(typed: typed, heard: words.raw, swapped: words.swapped)
         last = (words, TypedText(typed))
         setSwap(typed: typed, for: words)
@@ -1382,7 +1399,7 @@ final class KeyboardViewController: UIInputViewController {
             for _ in swipe.word { proxy.deleteBackward() }
             typing.forgetSwipe()
             lastKeyWasSpace = false
-            updateTyping()
+            updateTyping(isKey: true)
             return
         }
         typing.forgetSwipe()
@@ -1417,7 +1434,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         lastKeyWasSpace = key == .space
         autoSpace = false
-        updateTyping()
+        updateTyping(isKey: true)
     }
 
     private func pressReturn() {
@@ -1577,7 +1594,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// Sets shift for the start of a sentence and refreshes the suggestions.
-    private func updateTyping() {
+    private func updateTyping(isKey: Bool = false) {
         let proxy = textDocumentProxy
         let before = proxy.documentContextBeforeInput
         noteWhatTheBoxShows(before)
@@ -1598,7 +1615,16 @@ final class KeyboardViewController: UIInputViewController {
         }
         let word = TypingRules.currentWord(before: before)
         typing.wordChanged(to: word)
-        showSuggestions(for: word)
+        suggesting?.cancel()
+        suggesting = nil
+        if isKey {
+            suggesting = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(40))
+                if !Task.isCancelled { self?.showSuggestions(for: word) }
+            }
+        } else {
+            showSuggestions(for: word)
+        }
         render()
     }
 

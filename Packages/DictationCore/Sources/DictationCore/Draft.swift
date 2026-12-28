@@ -12,6 +12,8 @@ public struct Draft: Sendable, Equatable {
     public var swapped: [Mishearing]
     public var tone: Tone
     public var text: String
+    /// What an AI made of these words before, by the key of the tone: going back to a tone takes no time.
+    public var made: [String: String] = [:]
 
     public init(
         raw: String, said: String? = nil, clean: String, isTidied: Bool = true, swapped: [Mishearing] = [], tone: Tone = .clean, text: String
