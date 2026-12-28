@@ -20,8 +20,8 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let webView: WKWebView
     private var loaded = false
     private var wantsStart = false
-    /// Who waits for the page to let go of the microphone.
-    private var waiting: [Int: CheckedContinuation<Void, Never>] = [:]
+    /// Who waits for the page to hand over its last chunk, or to let go of the microphone too.
+    private var waiting: [Int: (untilFree: Bool, done: CheckedContinuation<Void, Never>)] = [:]
     private var stops = 0
 
     init(host: UIView) {
@@ -49,25 +49,28 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         webView.evaluateJavaScript("dictateStart()")
     }
 
-    /// Lets go of the microphone. Returns once the page has handed over its last chunk.
-    func stop() async {
+    /// Lets go of the microphone. Returns once the page has handed over its last chunk, or only when
+    /// the microphone is free for others.
+    func stop(untilFree: Bool = false) async {
         wantsStart = false
         stops += 1
         let mine = stops
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            waiting[mine] = continuation
+            waiting[mine] = (untilFree, continuation)
             webView.evaluateJavaScript("dictateStop()")
             // The page answers within a few milliseconds. Never wait on it for long.
             Task {
                 try? await Task.sleep(for: .milliseconds(700))
-                waiting.removeValue(forKey: mine)?.resume()
+                waiting.removeValue(forKey: mine)?.done.resume()
             }
         }
     }
 
-    private func pageStopped() {
-        for one in waiting.values { one.resume() }
-        waiting = [:]
+    private func pageStopped(isFree: Bool = true) {
+        for (number, one) in waiting where isFree || !one.untilFree {
+            waiting[number] = nil
+            one.done.resume()
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -103,6 +106,8 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         case "pcm":
             guard let encoded = body["data"] as? String, let data = Data(base64Encoded: encoded) else { return }
             onEvent?(.chunk(data))
+        case "silent":
+            pageStopped(isFree: false)
         case "stopped":
             pageStopped()
         case "error":
@@ -168,6 +173,8 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
           const [oldCtx, oldStream, oldSource, oldNode] = [ctx, stream, source, node];
           ctx = stream = source = node = null;
           try { oldNode && oldNode.disconnect(); oldSource && oldSource.disconnect(); } catch (e) {}
+          // No more sound comes from here on. Letting go of the microphone takes a moment longer.
+          post({ type: "silent" });
           if (oldStream) oldStream.getTracks().forEach((t) => t.stop());
           if (oldCtx) { try { await oldCtx.close(); } catch (e) {} }
           post({ type: "stopped" });

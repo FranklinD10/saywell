@@ -20,6 +20,7 @@ struct Readiness: Sendable {
         found.canRewrite = found.hasApple || found.hasGemini
         #if DEBUG
             if Scripted.isOn { found.canRewrite = true }
+            if Scripted.listens { found.canRecord = true }
         #endif
         return found
     }

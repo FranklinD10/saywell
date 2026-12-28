@@ -333,6 +333,58 @@ final class KeyboardTests: XCTestCase {
         RunLoop.current.run(until: Date.now + 2)
     }
 
+    /// The AI starts when the speaker pauses, so that its answer is there when they are done. And a
+    /// tone it has made before comes back at once. The stand-in for the AI takes eight seconds.
+    func testWorkingAhead() {
+        let app = launch(["-typesAtOnce", "-listens", "-says", "Hey I cant come to the meeting tonight sorry.", "-thinks", "8"])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        showSaywell(app)
+        func words() -> String { (box.value as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        func time(_ what: String, _ isTrue: @escaping () -> Bool) -> Double {
+            let start = Date.now
+            expect(what, isTrue)
+            return Date.now.timeIntervalSince(start)
+        }
+
+        app.buttons["tone-formal"].tap()
+        app.buttons["dictateMic"].tap()
+        let done = app.buttons["Finish dictation"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "It doesn't listen")
+        RunLoop.current.run(until: Date.now + 3)
+        picture("ahead-1-listening")
+        // The words take a second to come in, and the pause counts from the last one.
+        RunLoop.current.run(until: Date.now + 9)
+        done.tap()
+        XCTAssertLessThan(time("the formal words") { words() == self.formal }, 6, "The AI only started at the checkmark")
+
+        app.buttons["tone-shorter"].tap()
+        XCTAssertGreaterThan(time("the short words") { words() == "Can't come tonight, sorry." }, 4, "The stand-in is too quick to tell")
+        app.buttons["tone-formal"].tap()
+        XCTAssertLessThan(time("the formal words again") { words() == self.formal }, 5, "It asked for the same words again")
+
+        // Called off halfway: nothing is typed, and the next one works.
+        app.buttons["send"].tap()
+        app.buttons["dictateMic"].tap()
+        RunLoop.current.run(until: Date.now + 3)
+        app.buttons["Cancel dictation"].tap()
+        XCTAssertTrue(app.buttons["dictateMic"].waitForExistence(timeout: 5))
+        app.buttons["tone-casual"].tap()
+        app.buttons["dictateMic"].tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "It doesn't listen again")
+        RunLoop.current.run(until: Date.now + 2)
+        done.tap()
+        expect("the casual words") { words() == "Hey, can't make it tonight, sorry!" }
+
+        // What it measured, behind the mic.
+        app.buttons["dictateMic"].press(forDuration: 1.5)
+        let health = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'text '")).firstMatch
+        XCTAssertTrue(health.waitForExistence(timeout: 10), "The speeds aren't shown")
+        print("NOTE \(health.label)")
+        picture("ahead-2-speeds")
+    }
+
     private func shown(_ app: XCUIApplication) -> String {
         let text = app.descendants(matching: .any)["draftText"].firstMatch
         return text.exists ? text.value as? String ?? "" : ""

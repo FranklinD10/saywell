@@ -18,43 +18,80 @@ final class AppleCleaner: Cleaner {
 
     func clean(_ raw: String, onPartial: @escaping @Sendable (String) -> Void) async throws -> String {
         guard Self.isAvailable else { throw CleanerError.unavailable }
-        let session = ReadySession.take(Self.instructions)
-        let options = GenerationOptions.steady(maxTokens: TokenBudget.maxOutputTokens(for: raw))
-        var latest = ""
-        for try await snapshot in session.streamResponse(to: CleanupPrompt.user(raw, note: note), options: options) {
-            latest = snapshot.content
-            onPartial(latest)
-        }
-        return latest
+        return try await AppleAI.answer(
+            to: CleanupPrompt.user(raw, note: note), instructions: Self.instructions,
+            maxTokens: TokenBudget.maxOutputTokens(for: raw), onPartial: onPartial)
     }
 }
 
-/// A session with Apple's model, made ready while the speaker is still talking. Loading the model
-/// and reading the instructions is most of the wait for a short message.
+/// Apple's model on this device, which is never asked the same thing twice.
+enum AppleAI {
+    static let book = AnswerBook()
+
+    static func answer(
+        to prompt: String, instructions: String, maxTokens: Int, onPartial: @escaping @Sendable (String) -> Void = { _ in }
+    ) async throws -> String {
+        try await book.answer(.init(instructions: instructions, prompt: prompt)) {
+            let session = ReadySession.take(instructions)
+            var latest = ""
+            do {
+                // Streamed so that it stops at once when it is cancelled or runs out of time.
+                for try await snapshot in session.streamResponse(to: prompt, options: .steady(maxTokens: maxTokens)) {
+                    latest = snapshot.content
+                    onPartial(latest)
+                }
+            } catch {
+                // iOS can limit how much something in the background asks. What people wait for goes first then.
+                if Mirror(reflecting: error).children.first?.label == "rateLimited" {
+                    restsUntil.withLock { $0 = .now + 600 }
+                }
+                throw error
+            }
+            return latest
+        }
+    }
+
+    /// False while iOS holds the questions back.
+    static var canWorkAhead: Bool { restsUntil.withLock { $0 < .now } }
+    private static let restsUntil = Mutex(Date.distantPast)
+
+    /// For when the keyboard closes.
+    static func forget() {
+        book.forget()
+        ReadySession.forget()
+    }
+}
+
+/// Sessions with Apple's model, made ready before they are needed. Loading the model and reading
+/// the instructions is most of the wait for a short message.
 enum ReadySession {
     private struct Waiting {
         let instructions: String
         let session: LanguageModelSession
     }
-    private static let waiting = Mutex<Waiting?>(nil)
+    /// At most two: for what is being said, and for the tone that is likely tapped next.
+    private static let waiting = Mutex<[Waiting]>([])
 
     static func prepare(_ instructions: String) {
-        guard AppleCleaner.isAvailable, waiting.withLock({ $0?.instructions }) != instructions else { return }
+        guard AppleCleaner.isAvailable, !waiting.withLock({ $0.contains { $0.instructions == instructions } }) else { return }
         let session = LanguageModelSession(model: AppleCleaner.model, instructions: instructions)
         session.prewarm()
         let ready = Waiting(instructions: instructions, session: session)
-        waiting.withLock { $0 = ready }
+        waiting.withLock { held in
+            held.append(ready)
+            if held.count > 2 { held.removeFirst() }
+        }
     }
 
     /// Each session answers once, so that nothing from an earlier message carries over.
     static func take(_ instructions: String) -> LanguageModelSession {
         let ready = waiting.withLock { held in
-            defer { held = nil }
-            return held
+            held.firstIndex { $0.instructions == instructions }.map { held.remove(at: $0) }
         }
-        if let ready, ready.instructions == instructions { return ready.session }
-        return LanguageModelSession(model: AppleCleaner.model, instructions: instructions)
+        return ready?.session ?? LanguageModelSession(model: AppleCleaner.model, instructions: instructions)
     }
+
+    static func forget() { waiting.withLock { $0 = [] } }
 }
 
 extension GenerationOptions {

@@ -15,6 +15,7 @@ struct ChecksView: View {
 
     @State private var checks: [Check] = []
     @State private var memory: [String] = []
+    @State private var speeds: [(title: String, time: String?)] = []
     @State private var copied = false
     /// nil until the speech system has answered, which can take a while.
     @State private var hasEnglish: Bool?
@@ -36,6 +37,13 @@ struct ChecksView: View {
                 Text("Checks")
             } footer: {
                 Text("On the keyboard itself, hold the mic for a second to see the same in one line. That works inside a game too.")
+            }
+            Section {
+                ForEach(speeds, id: \.title) { speed in LabeledContent(speed.title, value: speed.time ?? "Not yet") }
+            } header: {
+                Text("Speed")
+            } footer: {
+                Text("On this device, the average of the last ten times. \"Text ready\" counts from the checkmark.")
             }
             Section {
                 if memory.isEmpty {
@@ -72,7 +80,8 @@ struct ChecksView: View {
     }
 
     private var report: String {
-        (checks.map { "\($0.isFine ? "OK " : "NO ")\($0.id): \($0.detail)" } + memory).joined(separator: "\n")
+        (checks.map { "\($0.isFine ? "OK " : "NO ")\($0.id): \($0.detail)" } + speeds.map { "\($0.title): \($0.time ?? "not yet")" } + memory)
+            .joined(separator: "\n")
     }
 
     private func refresh() async {
@@ -110,6 +119,7 @@ struct ChecksView: View {
                     ? "On screen now" : (KeyboardStatus.isListed ? "Turned on" : "Not turned on, or not seen yet")),
         ]
         memory = Self.memoryLog()
+        speeds = Speed.allCases.map { ($0.title, $0.shown) }
     }
 
     /// What the keyboard says about the open engine.

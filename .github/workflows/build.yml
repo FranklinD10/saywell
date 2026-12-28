@@ -66,6 +66,8 @@ jobs:
             tests: testKeyboardSizes testHidingTheKeyboard --dark testKeyboardSizes
           - part: first
             tests: testSpokenCommands testSeeingItFirst --dark testSeeingItFirst
+          - part: ahead
+            tests: testWorkingAhead testSpeed
           - part: pages
             tests: testSetupAndSettings testEveryPage --dark testEveryPage
           - part: voice

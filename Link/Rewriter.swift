@@ -9,14 +9,18 @@ enum AppleRewriter {
 
     /// The model's answer, not yet checked.
     static func answer(to text: String, note: String?, style: Rewrite.Style) async throws -> String {
-        let session = ReadySession.take(Rewrite.instructions(for: style))
-        let options = GenerationOptions.steady(maxTokens: TextStats.words(text).count * 3 + 40)
-        var latest = ""
-        // Streamed so that it stops at once when it is cancelled or runs out of time.
-        for try await snapshot in session.streamResponse(to: Rewrite.user(text, note: note), options: options) {
-            latest = snapshot.content
-        }
-        return latest
+        let instructions = Rewrite.instructions(for: style)
+        let prompt = Rewrite.user(text, note: note)
+        #if DEBUG
+            if Scripted.isOn {
+                return try await AppleAI.book.answer(.init(instructions: instructions, prompt: prompt)) {
+                    try await Task.sleep(for: .seconds(Scripted.thinks))
+                    return Scripted.rewrite(style: style) ?? text
+                }
+            }
+        #endif
+        return try await AppleAI.answer(
+            to: prompt, instructions: instructions, maxTokens: TextStats.words(text).count * 3 + 40)
     }
 }
 
@@ -30,7 +34,8 @@ enum Rewriter {
 
     static let timeLimit: Duration = .seconds(8)
 
-    /// Called when the speaker starts to talk, so that the AI is awake by the time they stop.
+    /// Called when the speaker starts to talk, so that the AI is awake by the time they stop, and
+    /// once there is a text whose tone may be changed next.
     static func getReady(for tone: Tone) {
         #if DEBUG
             if Scripted.isOn { return }
@@ -59,8 +64,10 @@ enum Rewriter {
                 : Rewrite.accept(original: text, rewritten: answer, style: style)
         }
         #if DEBUG
-            if let scripted = Scripted.rewrite(text, style: style) {
-                return fit(scripted).map { .done($0, note: nil) } ?? .failed("The test's answer didn't fit.")
+            if Scripted.isOn {
+                guard let answer = try? await AppleRewriter.answer(to: text, note: hint, style: style), let result = fit(answer)
+                else { return .failed("The test's answer didn't fit.") }
+                return .done(result, note: nil)
             }
         #endif
         var note: String?
@@ -118,9 +125,14 @@ enum Rewriter {
             return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: DictateLink.group)?.appendingPathComponent("try.wav")
         }
 
-        static func rewrite(_ text: String, style: Rewrite.Style) -> String? {
-            guard isOn else { return nil }
-            return switch style {
+        /// Whether a dictation goes the whole way, from the mic to the checkmark, instead of being
+        /// heard at once.
+        static var listens: Bool { isOn && DictateLink.defaults.bool(forKey: "listens") }
+        /// How many seconds the AI takes.
+        static var thinks: Double { DictateLink.defaults.double(forKey: "thinks") }
+
+        static func rewrite(style: Rewrite.Style) -> String? {
+            switch style {
             // With the blanks that a model likes to leave, which must never be typed.
             case .formal:
                 "Good evening [Recipient's Name],\n\nI am unable to attend the meeting tonight.\n\nBest regards,\n[Your Name]"

@@ -72,6 +72,12 @@ final class KeyboardViewController: UIInputViewController {
     private var draft: Draft?
     private var draftNote: String?
     private let draftView = DraftView()
+    /// The words heard so far.
+    private var live = ""
+    /// The AI at work on the words heard so far, in case that was all.
+    private var ahead: (words: String, work: Task<Void, Never>)?
+    private var pause: Task<Void, Never>?
+    private var pauses = 0
     /// What was waiting when the keyboard closed, for when it opens again soon.
     private static var left: (draft: Draft, at: Date)?
     /// Until then Return does nothing. A tap meant for a button that just went away, or for a key
@@ -119,10 +125,18 @@ final class KeyboardViewController: UIInputViewController {
 
     /// The emoji keyboard: off, browsing the panel, or searching with the keys.
     private enum EmojiMode: Equatable { case off, browsing, searching }
-    private var emojiMode: EmojiMode = .off { didSet { if emojiMode != oldValue { render() } } }
+    private var emojiMode: EmojiMode = .off {
+        didSet {
+            guard emojiMode != oldValue else { return }
+            if emojiMode != .off { makeEmoji() }
+            render()
+        }
+    }
     private lazy var emojiRecents = EmojiRecents(defaults: memory)
-    private lazy var emojiPanel: EmojiPanel? = typing.emojiIndex.map { EmojiPanel(index: $0, recents: emojiRecents) }
-    private lazy var emojiSearch: EmojiSearchBar? = typing.emojiIndex.map { EmojiSearchBar(index: $0, recents: emojiRecents) }
+    /// Both are made when they are first asked for.
+    private var emojiPanel: EmojiPanel?
+    private var emojiSearch: EmojiSearchBar?
+    private let bar = UIStackView()
     private var barContents: [UIView] = []
     private var cleaning: Task<Void, Never>?
     /// The recorder that works inside the keyboard. Made on first use.
@@ -179,6 +193,7 @@ final class KeyboardViewController: UIInputViewController {
     private var hasOpened = false
     /// The keys pressed since the keyboard opened, and how long the slowest and all of them took.
     private var keyWork = (count: 0, total: 0.0, longest: 0.0)
+    private var lastKeyAt = Date.distantPast
     private var micTappedAt: Date?
     private var stoppedAt: Date?
     private var toneTappedAt: Date?
@@ -188,21 +203,31 @@ final class KeyboardViewController: UIInputViewController {
         guard !hasOpened, view.bounds.width > 0 else { return }
         hasOpened = true
         // After what this pass has yet to draw.
-        DispatchQueue.main.async { [madeAt] in
+        lap("drawn")
+        DispatchQueue.main.async { [madeAt, laps] in
             Speed.note(.open, since: madeAt)
-            MemoryLog.note(String(format: "opened took=%.3fs%@", Date.now.timeIntervalSince(madeAt), madeAt == Speed.processStart ? " fresh" : ""))
+            MemoryLog.note(String(
+                format: "opened took=%.3fs%@%@", Date.now.timeIntervalSince(madeAt), madeAt == Speed.processStart ? " fresh" : "", laps))
         }
     }
 
+    /// How far along it was after each step, in thousandths of a second, for the log.
+    private var laps = ""
+    private func lap(_ step: String) { laps += String(format: " %@=%.0f", step, Date.now.timeIntervalSince(madeAt) * 1000) }
+
     override func viewDidLoad() {
+        lap("start")
         super.viewDidLoad()
         #if DEBUG
             StallWatch.start()
         #endif
         buildLayout()
+        lap("built")
         typing.load(from: self, dictionary: link?.readDictionary())
+        lap("words")
         ownTones = DictateLink.place.readTones()
         render()
+        lap("shown")
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -234,6 +259,7 @@ final class KeyboardViewController: UIInputViewController {
             try? await Task.sleep(for: .seconds(2))
             if let self, self.timer != nil, !self.isBusy { SecondReading.warmUp() }
         }
+        Task { [weak self] in await self?.prepareMicrophone() }
         // A recording with no keyboard driving it (this one was restarted mid-dictation):
         // end it. The app keeps what was said.
         if mode == .idle, let state = link?.readState(), state.phase == .recording, state.isListening(now: .now) {
@@ -241,6 +267,15 @@ final class KeyboardViewController: UIInputViewController {
         }
         refresh()
         updateTyping()
+    }
+
+    /// Loads the hidden page that records, so that the first tap on the mic doesn't have to wait for
+    /// it. Not while somebody types.
+    private func prepareMicrophone() async {
+        repeat { try? await Task.sleep(for: .milliseconds(800)) } while Date.now.timeIntervalSince(lastKeyAt) < 0.8 && timer != nil
+        guard timer != nil, inKeyboard == nil, ready.canRecord, !Brain.recordsFromApp, !isBusy else { return }
+        inKeyboard = InKeyboardDictation(host: view)
+        MemoryLog.note("mic-page-loading")
     }
 
     /// Asks iOS what the keyboard may use, and shows the tones if that changed.
@@ -340,6 +375,8 @@ final class KeyboardViewController: UIInputViewController {
         stopBarDelete()
         rewriting?.cancel()
         rewriting = nil
+        forgetLive()
+        Task.detached { AppleAI.forget() }
         levelTimer?.invalidate()
         levelTimer = nil
         // Nobody is looking at the keyboard any more: do not leave a recording running.
@@ -382,7 +419,9 @@ final class KeyboardViewController: UIInputViewController {
         switch mode {
         case .recording:
             send(.stop)
+            stoppedAt = .now
             mode = .finishing
+            workAhead(on: live)
         case .idle, .notice, .opening, .draft:
             if !hasAsked { micTappedAt = .now }
             #if DEBUG
@@ -391,7 +430,7 @@ final class KeyboardViewController: UIInputViewController {
                     Task { finish(raw: await SecondReading.read(fileAt: sound) ?? "not ready", id: UUID(), recordedHereAt: .now) }
                     return
                 }
-                if Scripted.isOn {
+                if Scripted.isOn, !Scripted.listens {
                     finish(raw: Scripted.speech, id: UUID(), recordedHereAt: .now)
                     return
                 }
@@ -445,6 +484,7 @@ final class KeyboardViewController: UIInputViewController {
     private var appIsListening: Bool { link?.readState()?.isListening(now: .now) == true }
 
     private func cancelTapped() {
+        forgetLive()
         if recordingHere {
             // Nothing is typed or saved.
             inKeyboard?.cancel()
@@ -475,6 +515,7 @@ final class KeyboardViewController: UIInputViewController {
     private func startRecordingHere() {
         learnFromCorrections()
         nextTone = nil
+        forgetLive()
         show(words: "")
         recordingHere = true
         recordingNumber += 1
@@ -499,7 +540,10 @@ final class KeyboardViewController: UIInputViewController {
         case .level(let level):
             show(level: level)
         case .text(let heard):
-            if mode == .recording { show(words: heard) }
+            if mode == .recording {
+                show(words: heard)
+                follow(heard)
+            }
         case .failed:
             // Recording here did not work (iOS may have closed this route). Carry out the tap
             // through the app instead, and keep doing so until the keyboard is next loaded.
@@ -526,6 +570,8 @@ final class KeyboardViewController: UIInputViewController {
         stoppedAt = .now
         mode = .finishing
         MemoryLog.note("stop-tapped")
+        // The last words are still being settled. Most of the time these are all of them.
+        workAhead(on: live)
         let number = recordingNumber
         Task { @MainActor in
             let heard = await recorder.stop()
@@ -553,6 +599,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func start() {
         nextTone = nil
+        forgetLive()
         knowsAppStopped = false
         link?.clearStartRequest()
         try? link?.keyboardSeen(at: .now)
@@ -636,6 +683,7 @@ final class KeyboardViewController: UIInputViewController {
             switch state.phase {
             case .recording:
                 show(words: state.text)
+                follow(state.text)
                 if let microphone = state.microphone { source.text = microphone }
             case .finished, .failed: mode = .finishing; refresh()
             case .idle: break
@@ -662,25 +710,112 @@ final class KeyboardViewController: UIInputViewController {
     private func finish(raw: String, id: UUID, recordedHereAt: Date? = nil) {
         memory?.set(id.uuidString, forKey: "lastTyped")
         learnFromCorrections()
-        // Words this speaker is known to be misheard on are put right first.
-        let voice = DictateLink.place.readVoice()
-        let all = voice.correct(raw, sense: typing.sense)
-        let command = SpokenCommand.find(in: raw, own: ownTones) ?? SpokenCommand.find(in: all.text, own: ownTones)
+        let understood = understand(raw)
+        // The AI may be at work on the same words already, as they stood before their last full stop.
+        let early = ahead.flatMap { LiveWords.isSame($0.words, raw) ? understand($0.words).heard : nil }
+        if early == nil { forgetLive() }
+        let all = understood.all
+        let command = understood.command
         if let command, command.rest.isEmpty || command.order == .scratch {
             // Kept in the app's history all the same.
             if !command.rest.isEmpty, let recordedHereAt { save(raw: all.text, id: id, startedAt: recordedHereAt, result: nil) }
             recordingHere = false
+            forgetLive()
             obey(command)
             return
         }
-        let heard = command.map { voice.correct($0.rest, sense: typing.sense) } ?? all
+        let heard = understood.heard
         show(words: heard.text)
         step = .clean
         untyped = recordedHereAt.map { (raw: heard.text, id: id, startedAt: $0) }
         mode = .cleaning
         cleaning = Task {
-            await tidyAndType(heard, said: command == nil ? nil : all.text, order: command?.order, id: id, recordedHereAt: recordedHereAt)
+            await tidyAndType(
+                heard, early: early, said: command == nil ? nil : all.text, order: command?.order, id: id, recordedHereAt: recordedHereAt)
         }
+    }
+
+    /// What was meant by what was heard.
+    private struct Understood {
+        /// The message, with known mishearings put right.
+        var heard: VoiceMemory.Corrected
+        /// The same with what was said to Saywell itself.
+        var all: VoiceMemory.Corrected
+        var command: SpokenCommand?
+    }
+
+    private func understand(_ raw: String) -> Understood {
+        // Words this speaker is known to be misheard on are put right first.
+        let voice = DictateLink.place.readVoice()
+        let all = voice.correct(raw, sense: typing.sense)
+        let command = SpokenCommand.find(in: raw, own: ownTones) ?? SpokenCommand.find(in: all.text, own: ownTones)
+        return Understood(heard: command.map { voice.correct($0.rest, sense: typing.sense) } ?? all, all: all, command: command)
+    }
+
+    // MARK: Working ahead
+
+    /// Follows the words as they come in. When none come for a moment, that may have been all.
+    private func follow(_ words: String) {
+        let isNew = !LiveWords.isSame(words, live)
+        live = words
+        guard isNew else { return }
+        ahead?.work.cancel()
+        ahead = nil
+        waitForPause()
+    }
+
+    private func waitForPause() {
+        pause?.cancel()
+        pause = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, let self, self.mode == .recording, self.pauses < 3 else { return }
+            self.pauses += 1
+            self.workAhead(on: self.live)
+        }
+    }
+
+    /// Has the AI start on the words heard so far, by going through the same steps as at the end. Its
+    /// answer is kept, so when that was all, it is there at once.
+    private func workAhead(on words: String) {
+        // Gemini only gets what was said in the end, and the open engine may yet hear other words.
+        guard canRewrite, !ready.hasGemini, SpeechEngine.current != .cohere, AppleAI.canWorkAhead,
+            (3...CleanupPipeline.singleChunkWordLimit).contains(TextStats.words(words).count)
+        else { return }
+        if let ahead, LiveWords.isSame(ahead.words, words) { return }
+        ahead?.work.cancel()
+        ahead = nil
+        let understood = understand(words)
+        let heard = understood.heard
+        let order = understood.command?.order
+        let picked = tone(askedFor: order)
+        // Another tone is for the text that waits as well, which is put together at the end.
+        guard !heard.text.isEmpty, order != .scratch, order != .exactWords, draft == nil || draft?.tone == picked else { return }
+        let work = Task { [weak self] in
+            guard let self else { return }
+            let quick = await self.quicklyTidied(heard.text).text
+            guard !Task.isCancelled else { return }
+            if let style = picked.style {
+                _ = await Rewriter.rewrite(quick, style: style, isTone: true, doubts: heard.doubts)
+            } else if !heard.doubts.isEmpty || !QuickTidy.isEnough(quick.last.map { ".?!".contains($0) } == true ? quick : quick + ".") {
+                _ = await self.tidied(heard.text, doubts: heard.doubts, isAhead: true)
+            }
+        }
+        ahead = (words, work)
+    }
+
+    private func forgetLive() {
+        live = ""
+        pauses = 0
+        pause?.cancel()
+        pause = nil
+        ahead?.work.cancel()
+        ahead = nil
+    }
+
+    /// A spoken tone is for this message. A tapped one stays on.
+    private func tone(askedFor order: SpokenCommand.Order?) -> Tone {
+        if case .tone(let asked) = order { return asked }
+        return nextTone ?? draft?.tone ?? tone
     }
 
     /// Does what was asked of Saywell itself, when nothing was said to type.
@@ -745,7 +880,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Has the AI tidy the words. Without one (Apple Intelligence off), and whenever its answer is
     /// rejected or late, the rules still take out stutters and the like.
-    private func tidied(_ raw: String, doubts: [VoiceMemory.Doubt] = []) async -> (result: CleanupResult, by: String?) {
+    private func tidied(
+        _ raw: String, doubts: [VoiceMemory.Doubt] = [], isAhead: Bool = false
+    ) async -> (result: CleanupResult, by: String?) {
         let note = VoiceMemory.note(for: doubts)
         let apple: (any Cleaner)? = ready.hasApple ? AppleCleaner(note: note) : nil
         var gemini: (any Cleaner)?
@@ -755,6 +892,7 @@ final class KeyboardViewController: UIInputViewController {
             cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8),
             totalTimeout: { .seconds(4 + 4 * $0) }, guardLevel: .strict, doubts: doubts
         ).run(raw) { [weak self] partial in
+            if isAhead { return }
             Task { @MainActor in
                 guard let self, self.mode == .cleaning, self.step == .clean else { return }
                 self.show(words: partial)
@@ -764,15 +902,15 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// Asks the AI once at most: a tone tidies the words along the way, and a short, clear message
-    /// needs no AI at all.
+    /// needs no AI at all. `early` is what it was asked ahead of time: the same words, but for the
+    /// full stops.
     private func tidyAndType(
-        _ heard: VoiceMemory.Corrected, said: String?, order: SpokenCommand.Order?, id: UUID, recordedHereAt: Date?
+        _ heard: VoiceMemory.Corrected, early: VoiceMemory.Corrected?, said: String?, order: SpokenCommand.Order?, id: UUID,
+        recordedHereAt: Date?
     ) async {
         let started = Date.now
         let waiting = draft
-        // A spoken tone is for this message. A tapped one stays on.
-        var picked = nextTone ?? waiting?.tone ?? tone
-        if case .tone(let asked) = order { picked = asked }
+        let picked = tone(askedFor: order)
         // With more said to a text that waits, another tone is for all of it.
         let changesAll = waiting.map { $0.tone != picked } ?? false
         let isExact = order == .exactWords
@@ -781,6 +919,7 @@ final class KeyboardViewController: UIInputViewController {
         let doubts = asksAI ? heard.doubts : []
         var raw = asksAI ? heard.text : heard.best
         var result = await quicklyTidied(raw)
+        let early = asksAI ? early : nil
         var cleaner: String? = RuleCleanup.name
         var isTidied = true
         var rewritten: String?
@@ -792,7 +931,9 @@ final class KeyboardViewController: UIInputViewController {
             step = picked
             show(words: result.text)
             render()
-            switch await Rewriter.rewrite(result.text, style: style, isTone: true, doubts: doubts) {
+            var asked = result.text
+            if let early { asked = await quicklyTidied(early.text).text }
+            switch await Rewriter.rewrite(asked, style: style, isTone: true, doubts: early?.doubts ?? doubts) {
             case .done(let answer, let remark):
                 rewritten = answer
                 note = remark
@@ -800,10 +941,10 @@ final class KeyboardViewController: UIInputViewController {
                 note = "\(why) These are your own words."
             }
         } else if !isExact, !(changesAll && picked.style != nil), !doubts.isEmpty || !QuickTidy.isEnough(result.text) {
-            (result, cleaner) = await tidied(raw, doubts: doubts)
+            (result, cleaner) = await tidied(early?.text ?? raw, doubts: early?.doubts ?? doubts)
         }
-        // The AI said nothing, so the likely words are taken.
-        if !doubts.isEmpty, rewritten == nil, cleaner == RuleCleanup.name || cleaner == nil || result.status == .uncleaned {
+        // The AI said nothing, so the likely words are taken, as they were heard in the end.
+        if !doubts.isEmpty || early != nil, rewritten == nil, cleaner == RuleCleanup.name || cleaner == nil || result.status == .uncleaned {
             raw = heard.best
             result = await quicklyTidied(raw)
         }
@@ -821,6 +962,7 @@ final class KeyboardViewController: UIInputViewController {
         MemoryLog.note(String(format: "ready tone=%@ by=%@ after=%.1fs%@", String(picked.key.prefix(7)), rewritten == nil ? cleaner ?? "-" : "ai", seconds, note == nil ? "" : " noted"))
         cleaning = nil
         untyped = nil
+        forgetLive()
         Speed.note(.text, since: stoppedAt)
         stoppedAt = nil
         let swapped = heard.swapped + (asksAI ? [] : heard.likely)
@@ -842,8 +984,16 @@ final class KeyboardViewController: UIInputViewController {
             putIn(ready)
         }
         if let note { mode = .notice(note) } else { mode = .idle }
-        if changesAll, !isExact { changeDraft(to: picked) }
+        if changesAll, !isExact { changeDraft(to: picked) } else { getReadyForNextTone() }
         updateTyping()
+    }
+
+    /// Wakes the AI for the tone that is most likely tapped now: the one used before this one.
+    private func getReadyForNextTone() {
+        let current = draft?.tone ?? last?.words.tone ?? tone
+        let before = UserDefaults.standard.string(forKey: "toneBefore").flatMap { Tone(key: $0, own: ownTones) }
+        guard canRewrite, let next = [before, .formal, .casual].compactMap(\.self).first(where: { $0 != current && $0.style != nil }) else { return }
+        Rewriter.getReady(for: next)
     }
 
     /// Lets the arrow put the exact words back, unless they are what was typed.
@@ -1034,16 +1184,23 @@ final class KeyboardViewController: UIInputViewController {
     private func toneTapped(_ picked: Tone) {
         guard rewriting == nil, mode != .finishing, mode != .cleaning else { return }
         toneTappedAt = .now
+        if picked != tone { UserDefaults.standard.set(tone.key, forKey: "toneBefore") }
         tone = picked
         if case .notice = mode { mode = .idle }
         defer { render() }
         // While recording, the pick is simply used when the words are typed.
         guard !isBusy else {
+            toneTappedAt = nil
             nextTone = picked
+            ahead?.work.cancel()
+            ahead = nil
             Rewriter.getReady(for: picked)
+            waitForPause()
             return
         }
         if draft != nil { changeDraft(to: picked) } else { _ = changeInBox(to: picked) }
+        // Only what the AI makes is worth timing.
+        if rewriting == nil { toneTappedAt = nil }
     }
 
     /// Changes the text that is selected, or else the last dictation where it stands. That works
@@ -1179,6 +1336,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func handle(_ key: KeyPad.Key) {
         let began = Date.now
+        lastKeyAt = began
         defer {
             let took = Date.now.timeIntervalSince(began)
             keyWork = (keyWork.count + 1, keyWork.total + took, max(keyWork.longest, took))
@@ -1324,7 +1482,9 @@ final class KeyboardViewController: UIInputViewController {
                 Speed.note(.tone, since: self.toneTappedAt)
                 self.toneTappedAt = nil
                 if let note { self.mode = .notice(note) }
+                self.getReadyForNextTone()
             case .failed(let why):
+                self.toneTappedAt = nil
                 self.mode = .notice("\(why) Nothing was changed.")
             }
             self.updateTyping()
@@ -1661,6 +1821,8 @@ final class KeyboardViewController: UIInputViewController {
             "Box \(isGame ? "game" : (textDocumentProxy.documentContextBeforeInput == nil ? "unreadable" : "ok"))",
             MemoryLog.summary,
         ]
+        let speeds = Speed.allCases.compactMap { what in what.shown.map { "\(what.rawValue) \($0)" } }
+        if !speeds.isEmpty { parts.append(speeds.joined(separator: ", ")) }
         if appIsListening { parts.append("App records") }
         if inKeyboardBroken { parts.append("Recording here failed") }
         return parts.joined(separator: " · ")
@@ -1711,6 +1873,38 @@ final class KeyboardViewController: UIInputViewController {
         button.configuration = configuration
         button.accessibilityLabel = label
         button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+    }
+
+    /// The emoji are not part of what the keyboard builds when it opens: most of the time nobody
+    /// asks for them.
+    private func makeEmoji() {
+        guard emojiPanel == nil, let index = typing.emojiIndex else { return }
+        let panel = EmojiPanel(index: index, recents: emojiRecents)
+        panel.onEmoji = { [weak self] emoji in self?.textDocumentProxy.insertText(emoji) }
+        panel.onDelete = { [weak self] in self?.textDocumentProxy.deleteBackward() }
+        panel.onClose = { [weak self] in self?.emojiMode = .off }
+        panel.onSearch = { [weak self] in
+            self?.emojiSearch?.update("")
+            self?.emojiMode = .searching
+        }
+        fill(keysView, with: panel)
+        let search = EmojiSearchBar(index: index, recents: emojiRecents)
+        search.onEmoji = { [weak self] emoji in self?.textDocumentProxy.insertText(emoji) }
+        search.onDone = { [weak self] in self?.emojiMode = .browsing }
+        fill(bar, with: search)
+        emojiPanel = panel
+        emojiSearch = search
+    }
+
+    private func fill(_ parent: UIView, with view: UIView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        parent.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
+            view.topAnchor.constraint(equalTo: parent.topAnchor),
+            view.bottomAnchor.constraint(equalTo: parent.bottomAnchor),
+        ])
     }
 
     private func buildLayout() {
@@ -1838,24 +2032,11 @@ final class KeyboardViewController: UIInputViewController {
         leading.setContentHuggingPriority(.required, for: .horizontal)
         middle.setContentHuggingPriority(.defaultLow, for: .horizontal)
         middle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let bar = UIStackView(arrangedSubviews: [leading, toneBar, barWave, middle, barDelete, barReturn, trailing])
+        for view in [leading, toneBar, barWave, middle, barDelete, barReturn, trailing] as [UIView] { bar.addArrangedSubview(view) }
         bar.spacing = 6
         bar.alignment = .fill
         barContents = [leading, middle, trailing]
         bar.setCustomSpacing(10, after: toneBar)
-        if let emojiSearch {
-            emojiSearch.isHidden = true
-            emojiSearch.onEmoji = { [weak self] emoji in self?.textDocumentProxy.insertText(emoji) }
-            emojiSearch.onDone = { [weak self] in self?.emojiMode = .browsing }
-            emojiSearch.translatesAutoresizingMaskIntoConstraints = false
-            bar.addSubview(emojiSearch)
-            NSLayoutConstraint.activate([
-                emojiSearch.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
-                emojiSearch.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-                emojiSearch.topAnchor.constraint(equalTo: bar.topAnchor),
-                emojiSearch.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
-            ])
-        }
 
         // Recording panel, shown in place of the keys.
         // Like Wispr: the waveform, then "Listening" and the microphone's name, centred.
@@ -1903,28 +2084,7 @@ final class KeyboardViewController: UIInputViewController {
         }
 
         let keys = keysView
-        var keyViews: [UIView] = [keyPad, panel, draftView]
-        if let emojiPanel {
-            keyViews.append(emojiPanel)
-            emojiPanel.isHidden = true
-            emojiPanel.onEmoji = { [weak self] emoji in self?.textDocumentProxy.insertText(emoji) }
-            emojiPanel.onDelete = { [weak self] in self?.textDocumentProxy.deleteBackward() }
-            emojiPanel.onClose = { [weak self] in self?.emojiMode = .off }
-            emojiPanel.onSearch = { [weak self] in
-                self?.emojiSearch?.update("")
-                self?.emojiMode = .searching
-            }
-        }
-        for view in keyViews {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            keys.addSubview(view)
-            NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: keys.leadingAnchor),
-                view.trailingAnchor.constraint(equalTo: keys.trailingAnchor),
-                view.topAnchor.constraint(equalTo: keys.topAnchor),
-                view.bottomAnchor.constraint(equalTo: keys.bottomAnchor),
-            ])
-        }
+        for view in [keyPad, panel, draftView] as [UIView] { fill(keys, with: view) }
 
         let stack = UIStackView(arrangedSubviews: [bar, keys])
         stack.axis = .vertical

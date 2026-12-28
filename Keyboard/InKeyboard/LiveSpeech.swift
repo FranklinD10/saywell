@@ -6,7 +6,8 @@ import Speech
 /// Apple's on-device speech model, fed the keyboard's audio chunks as they arrive.
 @MainActor
 final class LiveSpeech {
-    private let inputFormat: AVAudioFormat?
+    /// How the microphone's sound comes, once it works.
+    private var inputFormat: AVAudioFormat?
     private let onText: (String) -> Void
     private var analyzer: SpeechAnalyzer?
     private var analyzerFormat: AVAudioFormat?
@@ -16,20 +17,39 @@ final class LiveSpeech {
     private var setup: Task<Void, Never>?
     /// Audio that arrived before the analyzer was ready.
     private var pending: [Data] = []
+    /// Called off, or done.
+    private var isOver = false
     private var transcript = LiveTranscript()
     private var fed = 0
     /// The open engine, when that is the one in use. It reads the whole recording at the end.
-    private let second: SecondReading?
+    private var second: SecondReading?
 
     /// What has been heard so far.
     var text: String { transcript.text }
 
-    init(sampleRate: Double, onText: @escaping (String) -> Void) {
+    init(onText: @escaping (String) -> Void) {
         self.onText = onText
+        setup = Task { [weak self] in await self?.prepare() }
+    }
+
+    /// The microphone works. From now on it sends sound.
+    func begin(sampleRate: Double) {
         inputFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true)
         second = SecondReading(sampleRate: sampleRate)
-        setup = Task { [weak self] in await self?.prepare() }
+        connect()
+    }
+
+    /// Once both the microphone and the analyzer are there, the sound goes from one to the other.
+    private func connect() {
+        guard let inputFormat, let analyzerFormat else { return }
+        if analyzerFormat != inputFormat {
+            converter = AVAudioConverter(from: inputFormat, to: analyzerFormat)
+            converter?.primeMethod = .none
+        }
+        let held = pending
+        pending = []
+        held.forEach(feed)
     }
 
     private func prepare() async {
@@ -40,19 +60,22 @@ final class LiveSpeech {
             let isReady = picked == .standard || picked == .cohere ? true : await picked.isReady()
             let engine = isReady && picked != .cohere ? picked : .standard
             let listener = try await engine.ready(isLive: true)
-            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module]),
-                let inputFormat
+            guard !isOver, let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module])
             else { return }
-            let analyzer = SpeechAnalyzer(modules: [listener.module])
+            // The model stays in memory for a while, so that the next dictation starts at once.
+            let analyzer = SpeechAnalyzer(
+                modules: [listener.module],
+                options: SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .lingering))
             let (inputs, continuation) = AsyncStream<AnalyzerInput>.makeStream()
             try await analyzer.start(inputSequence: inputs)
+            guard !isOver else {
+                continuation.finish()
+                await analyzer.cancelAndFinishNow()
+                return
+            }
             self.analyzer = analyzer
             self.analyzerFormat = format
             self.continuation = continuation
-            if format != inputFormat {
-                converter = AVAudioConverter(from: inputFormat, to: format)
-                converter?.primeMethod = .none
-            }
             results = Task { [weak self] in
                 do {
                     try await listener.listen { [weak self] text, isFinal in await self?.heard(text, isFinal: isFinal) }
@@ -60,9 +83,7 @@ final class LiveSpeech {
                     // Cut short by cancel(): what was heard so far stands.
                 }
             }
-            let held = pending
-            pending = []
-            held.forEach(feed)
+            connect()
         } catch {
             // No speech model: finish() returns nothing and the keyboard says so.
         }
@@ -72,7 +93,7 @@ final class LiveSpeech {
 
     func append(_ pcm: Data) {
         second?.append(pcm)
-        guard analyzerFormat != nil else {
+        guard analyzerFormat != nil, inputFormat != nil else {
             pending.append(pcm)
             return
         }
@@ -156,6 +177,7 @@ final class LiveSpeech {
     }
 
     private func stopListening() {
+        isOver = true
         setup?.cancel()
         continuation?.finish()
         results?.cancel()

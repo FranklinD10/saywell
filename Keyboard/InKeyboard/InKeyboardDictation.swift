@@ -21,6 +21,10 @@ final class InKeyboardDictation {
     private var startTimeout: Task<Void, Never>?
     /// Fixes names in the transcript, from the app's personal dictionary.
     private var correct: (String) -> String = { $0 }
+    #if DEBUG
+        /// What a test says in place of a person.
+        private var script: String?
+    #endif
 
     /// Longest wait for the microphone before the keyboard gives up on recording here.
     static let startLimit: Duration = .seconds(5)
@@ -40,14 +44,23 @@ final class InKeyboardDictation {
     func start(dictionary: PersonalDictionary?) {
         correct = { dictionary?.apply(to: $0) ?? $0 }
         startedAt = nil
+        speech?.cancel()
         speech = nil
         number += 1
         isWanted = true
+        #if DEBUG
+            if Scripted.listens { return start(script: Scripted.speech) }
+        #endif
+        // Gets ready while the microphone starts.
+        speech = LiveSpeech { [weak self] heard in
+            guard let self else { return }
+            self.onEvent?(.text(self.correct(heard)))
+        }
         capture.start()
         startTimeout = Task { [weak self] in
             try? await Task.sleep(for: Self.startLimit)
             guard !Task.isCancelled, let self, self.startedAt == nil else { return }
-            await self.capture.stop()
+            await self.capture.stop(untilFree: true)
             self.onEvent?(.failed("the microphone didn't start"))
         }
     }
@@ -57,9 +70,22 @@ final class InKeyboardDictation {
         startTimeout?.cancel()
         let mine = number
         isWanted = false
+        #if DEBUG
+            if let script {
+                self.script = nil
+                try? await Task.sleep(for: .milliseconds(500))
+                return mine == number ? script : ""
+            }
+        #endif
         await capture.stop()
         // The user may have called this one off by now and started the next.
         guard mine == number, let speech else { return "" }
+        guard startedAt != nil else {
+            // The microphone never got going.
+            speech.cancel()
+            self.speech = nil
+            return ""
+        }
         let heard = await speech.finish()
         if self.speech === speech { self.speech = nil }
         return correct(heard)
@@ -70,12 +96,38 @@ final class InKeyboardDictation {
     func cancel() -> String {
         startTimeout?.cancel()
         isWanted = false
+        #if DEBUG
+            if let script {
+                self.script = nil
+                return script
+            }
+        #endif
         let heard = text
         speech?.cancel()
         speech = nil
         Task { await capture.stop() }
         return heard
     }
+
+    #if DEBUG
+        /// The words come in as they do from a person: in pieces, and with the full stop only at the end.
+        private func start(script: String) {
+            self.script = script
+            startedAt = .now
+            onEvent?(.started(microphone: "Test"))
+            let words = script.split(separator: " ")
+            let mine = number
+            Task {
+                for count in 1...max(1, words.count) {
+                    try? await Task.sleep(for: .milliseconds(80))
+                    guard mine == number, isWanted else { return }
+                    var heard = words.prefix(count).joined(separator: " ")
+                    if heard.last == "." { heard.removeLast() }
+                    onEvent?(.text(heard))
+                }
+            }
+        }
+    #endif
 
     private func handle(_ event: WebCapture.Event) {
         switch event {
@@ -84,10 +136,7 @@ final class InKeyboardDictation {
             guard isWanted else { return }
             startTimeout?.cancel()
             startedAt = .now
-            speech = LiveSpeech(sampleRate: sampleRate) { [weak self] heard in
-                guard let self else { return }
-                self.onEvent?(.text(self.correct(heard)))
-            }
+            speech?.begin(sampleRate: sampleRate)
             onEvent?(.started(microphone: microphone))
         case .chunk(let data):
             onEvent?(.level(Loudness.level(pcm16: data)))

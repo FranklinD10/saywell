@@ -21,6 +21,8 @@
             DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-openEngine"), forKey: "readsSound")
             DictateLink.defaults.set(UserDefaults.standard.string(forKey: "says"), forKey: "says")
             DictateLink.defaults.set(UUID().uuidString, forKey: "saysSince")
+            DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-listens"), forKey: "listens")
+            DictateLink.defaults.set(UserDefaults.standard.double(forKey: "thinks"), forKey: "thinks")
             Brain.showsFirst = ProcessInfo.processInfo.arguments.contains("-typesAtOnce") ? .never : .games
             try? DictateLink.place.writeTones(ProcessInfo.processInfo.arguments.contains("-ownTones") ? OwnTone.ideas : [])
         }
