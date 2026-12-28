@@ -310,6 +310,10 @@ final class KeyboardViewController: UIInputViewController {
         }
         Task { [weak self] in await self?.prepareMicrophone() }
         _ = Self.warmedUp
+        SystemSpellChecker.cameLate = { [weak self] word in
+            guard let self, word == TypingRules.currentWord(before: self.textDocumentProxy.documentContextBeforeInput) else { return }
+            self.showSuggestions(for: word)
+        }
         SystemSpellChecker.prepare()
         // A recording with no keyboard driving it (this one was restarted mid-dictation):
         // end it. The app keeps what was said.
