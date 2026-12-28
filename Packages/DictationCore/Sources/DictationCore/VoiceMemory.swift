@@ -65,9 +65,11 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
     /// Notes what came out when `line` was read out.
     public mutating func learn(line: String, heard: String) {
         let match = WordMatch(meant: line, heard: heard)
+        let changes = match.changes.filter { SoundAlike.score($0.meant, $0.heard) >= 0.35 }
         // Too different: the wrong line was read, or the recording failed.
-        guard match.words > 0, match.share >= 0.4 || match.words <= 3 else { return }
-        for change in match.changes { add(change, isCertain: true) }
+        let explained = match.marks.filter(\.isRight).count + changes.reduce(0) { $0 + $1.meant.split(separator: " ").count }
+        guard match.words > 0, Double(explained) >= 0.6 * Double(match.marks.count) else { return }
+        for change in changes { add(change, isCertain: true) }
         cameOutRight(match.right, weight: 1)
     }
 
