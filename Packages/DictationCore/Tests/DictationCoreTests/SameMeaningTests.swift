@@ -64,6 +64,22 @@ import Testing
         #expect(SameMeaning.isKept(said: said, written: answer))
     }
 
+    /// Fixing the spelling of a typed text brings in words that only look new.
+    @Test(arguments: [
+        ("see you tommorow at the shop", "See you tomorrow at the shop."), ("i will meet jhon on wensday", "I will meet John on Wednesday."),
+        ("it was cold yesturday mornin", "It was cold yesterday morning."), ("we start in febuary", "We start in February."),
+    ])
+    func spellingMayBeFixed(typed: String, fixed: String) {
+        #expect(Rewrite.accept(original: typed, rewritten: fixed, style: .fix) == fixed)
+    }
+
+    @Test(arguments: [
+        ("see you on monday", "See you on Sunday."), ("meet me at eight", "Meet me at eight this night."), ("i will join them", "I will meet Tina there."),
+    ])
+    func anotherDayOrNameIsNotSpelling(typed: String, fixed: String) {
+        #expect(Rewrite.accept(original: typed, rewritten: fixed, style: .fix) == nil)
+    }
+
     @Test func aShorterMessageMayLeaveOutANumberButNotInventOne() {
         #expect(SameMeaning.isKept(said: "the 3 of us will be there at 7", written: "We'll be there at 7.", mayLeaveOut: true))
         #expect(!SameMeaning.isKept(said: "the 3 of us will be there at 7", written: "We'll be there at 8.", mayLeaveOut: true))

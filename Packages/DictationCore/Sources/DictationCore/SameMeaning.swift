@@ -316,8 +316,33 @@ enum SameMeaning {
             // "Hello, Could you": only an odd capital.
             guard !TextStats.contentWords(name).isEmpty else { return false }
             // "Saturday" for "sat" and "WhatsApp" for "whats app" were said.
-            return !titles.contains(name) && !own.contains { $0 == name || ($0.count >= 3 && name.hasPrefix($0.prefix(3))) }
+            return !titles.contains(name) && !wasSaid(name, in: own) && !own.contains { $0.count >= 3 && name.hasPrefix($0.prefix(3)) }
         }
+    }
+
+    /// Also true when the word was only spelled wrong, as "wensday" is when a typed text gets fixed.
+    private static func wasSaid(_ word: String, in own: [String]) -> Bool {
+        own.contains { mine in
+            if mine == word { return true }
+            guard mine.count >= 4, word.count >= 4, !VoiceMemory.notMisheard.contains(mine) else { return false }
+            return typingMistakes(from: Array(mine), to: Array(word)) <= (max(mine.count, word.count) >= 8 ? 2 : 1)
+        }
+    }
+
+    /// Letters to add, drop, change or put in the other order.
+    private static func typingMistakes(from first: [Character], to second: [Character]) -> Int {
+        guard abs(first.count - second.count) <= 2 else { return .max }
+        var rows = [Array(0...second.count)]
+        for i in 1...first.count {
+            var row = [i]
+            for j in 1...second.count {
+                var best = min(rows[i - 1][j - 1] + (first[i - 1] == second[j - 1] ? 0 : 1), rows[i - 1][j] + 1, row[j - 1] + 1)
+                if i > 1, j > 1, first[i - 1] == second[j - 2], first[i - 2] == second[j - 1] { best = min(best, rows[i - 2][j - 2] + 1) }
+                row.append(best)
+            }
+            rows.append(row)
+        }
+        return rows[first.count][second.count]
     }
 
     private static let times: [Set<String>] = [
@@ -327,8 +352,11 @@ enum SameMeaning {
 
     /// A day or a time of day that nobody mentioned: "at nine" doesn't say "9:00 AM".
     private static func namesNewTime(_ written: String, said: String) -> Bool {
-        let (own, words) = (Set(TextStats.words(said)), Set(TextStats.words(written)))
-        if times.contains(where: { !$0.isDisjoint(with: words) && $0.isDisjoint(with: own) }) { return true }
+        let spoken = TextStats.words(said)
+        let (own, words) = (Set(spoken), Set(TextStats.words(written)))
+        // Short ones are too close to other words: "eight" is no "night".
+        func isKnown(_ time: String) -> Bool { time.count < 6 ? own.contains(time) : wasSaid(time, in: spoken) }
+        if times.contains(where: { !$0.isDisjoint(with: words) && !$0.contains(where: isKnown) }) { return true }
         let hour = #"(?i)(?:\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|thirty|o'?clock)) ?([ap])\.? ?m\b"#
         let known = Set(said.groups(1, of: hour).map { $0.lowercased() })
             .union(own.isDisjoint(with: ["afternoon", "evening", "night", "tonight", "tonite", "noon", "midday"]) ? [] : ["p"])

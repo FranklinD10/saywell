@@ -187,7 +187,7 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         return !parts.isEmpty && parts.allSatisfy { $0.contains(where: \.isNumber) || TextStats.numberWords[$0] != nil || others.contains($0) }
     }
 
-    private static let notMisheard: Set<String> = [
+    static let notMisheard: Set<String> = [
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "yesterday", "tonight",
         "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december",
     ]
