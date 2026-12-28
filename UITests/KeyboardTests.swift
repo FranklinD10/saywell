@@ -514,6 +514,24 @@ final class KeyboardTests: XCTestCase {
         RunLoop.current.run(until: Date.now + 2)
     }
 
+    /// Space puts a typo right from the very first word, when Apple's dictionary is still being read
+    /// and the keyboard's own list judges, and also later, when Apple's is there.
+    func testCorrections() {
+        let app = launch(["-typesAtOnce"])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        showSaywell(app)
+        func words() -> [String] { (box.value as? String ?? "").lowercased().split(whereSeparator: \.isWhitespace).map(String.init) }
+        for key in ["t", "e", "h", "space"] { press(key, in: app) }
+        expect("the first word put right") { words() == ["the"] }
+        RunLoop.current.run(until: Date.now + 12)
+        for key in ["t", "e", "h", "space"] { press(key, in: app) }
+        expect("the second word put right") { words() == ["the", "the"] }
+        press("Hide keyboard", in: app)
+        RunLoop.current.run(until: Date.now + 2)
+    }
+
     /// The AI starts when the speaker pauses, so that its answer is there when they are done. And a
     /// tone it has made before comes back at once. The stand-in for the AI takes eight seconds.
     func testWorkingAhead() {

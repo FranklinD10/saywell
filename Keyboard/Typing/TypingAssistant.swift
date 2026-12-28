@@ -2,30 +2,74 @@ import DictationCore
 import TypingModel
 import UIKit
 
-/// Apple's spell checker, in the shape the shared autocorrect rules expect. Used on the main
-/// thread only, as UITextChecker requires.
+/// What is asked of UITextChecker, without its tie to the main thread. For `SystemSpellChecker` only,
+/// which never lets two threads ask at once.
+@objc private protocol AnyThreadChecker {
+    @objc(rangeOfMisspelledWordInString:range:startingAt:wrap:language:)
+    func misspelled(in string: String, range: NSRange, startingAt: Int, wrap: Bool, language: String) -> NSRange
+    @objc(guessesForWordRange:inString:language:)
+    func guesses(range: NSRange, in string: String, language: String) -> [String]?
+    @objc(completionsForPartialWordRange:inString:language:)
+    func completions(range: NSRange, in string: String, language: String) -> [String]?
+}
+
+/// Apple's spell checker, in the shape the shared autocorrect rules expect. The first question of each
+/// kind makes it read its dictionaries from disk, and that can take seconds. So that one is asked on
+/// another thread, never by a key, and until it is answered the keyboard's own word list steps in.
 @MainActor
 struct SystemSpellChecker: @preconcurrency SpellChecking {
-    private let checker = UITextChecker()
-    private let language = "en_US"
+    private enum Question { case isWord, guesses, completions }
+    private static let checker = UITextChecker()
+    private static let language = "en_US"
+    private static var answered: Set<Question> = []
+    private static var isReading = false
+
     /// Names and words the user's lexicon knows, which UITextChecker doesn't.
     let known: Set<String>
 
+    /// Has the dictionaries read before the first word is typed.
+    static func prepare() { _ = canAnswer(.isWord) }
+
+    private static func canAnswer(_ question: Question) -> Bool {
+        guard !isReading else { return false }
+        if answered.contains(question) { return true }
+        isReading = true
+        nonisolated(unsafe) let checker = unsafeBitCast(Self.checker, to: (any AnyThreadChecker).self)
+        let language = Self.language
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (word, range) = ("speling", NSRange(location: 0, length: 7))
+            switch question {
+            case .isWord: _ = checker.misspelled(in: word, range: range, startingAt: 0, wrap: false, language: language)
+            case .guesses: _ = checker.guesses(range: range, in: word, language: language)
+            case .completions: _ = checker.completions(range: range, in: word, language: language)
+            }
+            Task { @MainActor in
+                answered.insert(question)
+                isReading = false
+            }
+        }
+        return false
+    }
+
     func isWord(_ word: String) -> Bool {
         if known.contains(word.lowercased()) { return true }
+        guard Self.canAnswer(.isWord) else { return TypingAssistant.knows(word) }
         let range = NSRange(location: 0, length: (word as NSString).length)
-        return checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language)
-            .location == NSNotFound
+        return Self.checker.rangeOfMisspelledWord(
+            in: word, range: range, startingAt: 0, wrap: false, language: Self.language
+        ).location == NSNotFound
     }
 
     func guesses(for word: String) -> [String] {
+        guard Self.canAnswer(.guesses) else { return [] }
         let range = NSRange(location: 0, length: (word as NSString).length)
-        return checker.guesses(forWordRange: range, in: word, language: language) ?? []
+        return Self.checker.guesses(forWordRange: range, in: word, language: Self.language) ?? []
     }
 
     func completions(for prefix: String) -> [String] {
+        guard Self.canAnswer(.completions) else { return [] }
         let range = NSRange(location: 0, length: (prefix as NSString).length)
-        return checker.completions(forPartialWordRange: range, in: prefix, language: language) ?? []
+        return Self.checker.completions(forPartialWordRange: range, in: prefix, language: Self.language) ?? []
     }
 }
 
@@ -69,6 +113,8 @@ final class TypingAssistant {
     private(set) var emojiIndex: EmojiIndex?
     /// Both are read once for as long as iOS keeps the keyboard's process, and away from the keys.
     private static var library: (english: EnglishTyping?, emoji: EmojiIndex?)?
+    /// Whether the keyboard's own word list has it. True as long as there is no list.
+    static func knows(_ word: String) -> Bool { library?.english?.isWord(word) ?? true }
     /// Where each letter of the word being typed was tapped. Empty when the word wasn't typed
     /// here letter by letter (pasted, dictated, typed before the keyboard opened).
     private var taps: [CGPoint] = []

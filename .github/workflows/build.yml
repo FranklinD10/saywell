@@ -69,7 +69,7 @@ jobs:
           - part: macros
             tests: testMacros testCopyAndPaste testTheBoxRestsWhileListening --dark testMacros testCopyAndPaste
           - part: ahead
-            tests: testWorkingAhead testSpeed
+            tests: testWorkingAhead testSpeed testCorrections
           - part: pages
             tests: testSetupAndSettings testEveryPage --dark testEveryPage
           - part: voice

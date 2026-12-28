@@ -310,6 +310,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         Task { [weak self] in await self?.prepareMicrophone() }
         _ = Self.warmedUp
+        SystemSpellChecker.prepare()
         // A recording with no keyboard driving it (this one was restarted mid-dictation):
         // end it. The app keeps what was said.
         if mode == .idle, let state = link?.readState(), state.phase == .recording, state.isListening(now: .now) {
