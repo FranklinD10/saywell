@@ -60,7 +60,7 @@ public struct SpokenCommand: Equatable, Sendable {
         for start in max(0, words.count - 12)..<max(words.count, 0) {
             guard let order = order(of: words[start...].map(\.text)[...], isAlone: start == 0, own: own) else { continue }
             // "We need to make it formal" is a sentence of its own.
-            if start > 0, !words[start - 1].isLast, leadsOn(words[..<start].suffix(2).map(\.text)) { return nil }
+            if start > 0, !words[start - 1].isLast, leadsOn(words[..<start].suffix(5).map(\.text)) { return nil }
             var rest = String(heard[..<words[start].start])
             while let end = rest.last, end.isWhitespace || ",;:-\u{2013}\u{2014}".contains(end) { rest.removeLast() }
             if words[..<start].allSatisfy({ TextStats.fillers.contains($0.text) || $0.text == "no" }) { rest = "" }
@@ -71,12 +71,19 @@ public struct SpokenCommand: Equatable, Sendable {
 
     /// True when the words before "make it formal" make it part of their own sentence.
     private static func leadsOn(_ before: [String]) -> Bool {
-        guard let last = before.last else { return false }
+        var before = before
+        // "We should probably make it formal."
+        while let last = before.last, adverbs.contains(last) { before.removeLast() }
+        guard let last = before.popLast() else { return true }
         // "Can you make it formal" and "help me make it formal" go on. "Where are you" and "call me" end there.
-        if ["you", "me", "him", "her", "them", "us"].contains(last) { return before.count < 2 || asks.contains(before[0]) }
+        if ["you", "me", "him", "her", "them", "us"].contains(last) { return before.last.map(asks.contains) ?? true }
         return goesOn.contains(last)
     }
 
+    private static let adverbs: Set<String> = [
+        "actually", "probably", "definitely", "certainly", "really", "also", "rather", "still", "even", "only", "all", "both", "simply", "kindly",
+        "finally", "first", "usually", "normally", "often", "sometimes", "better",
+    ]
     private static let asks: Set<String> = [
         "can", "could", "will", "would", "should", "do", "did", "if", "when", "hope", "think", "once", "before", "after", "unless", "because", "that",
         "sure", "want", "need", "may", "might", "must", "how", "why", "so", "and", "but", "help", "let", "make", "have", "see", "saw", "watch", "ask",
@@ -86,12 +93,13 @@ public struct SpokenCommand: Equatable, Sendable {
         "to", "i", "we", "he", "she", "they", "who", "that", "which", "not", "don't", "dont", "never", "can", "could", "can't", "cant", "cannot",
         "will", "would", "won't", "wont", "should", "must", "may", "might", "let", "lets", "let's", "help", "always", "didn't", "doesn't", "gonna",
         "gotta", "wanna", "did", "does", "do", "i'll", "we'll", "you'll", "he'll", "she'll", "they'll", "i'd", "we'd", "you'd", "how", "if", "when",
-        "why", "people", "everybody", "someone",
+        "why", "people", "everybody", "everyone", "someone", "somebody", "nobody", "anyone", "anybody", "couldn't", "wouldn't", "shouldn't", "it'll",
+        "that'll", "say", "says", "said", "saying", "maybe", "perhaps", "or", "because", "unless", "until", "whether", "than",
     ]
 
     // MARK: Understanding it
 
-    private static let leads: Set<String> = ["please", "now", "and", "then", "ok", "okay", "just", "so"]
+    private static let leads: Set<String> = ["please", "now", "and", "but", "then", "ok", "okay", "just", "so"]
     private static let ends: Set<String> = ["please", "now", "thanks"]
     private static let objects: Set<String> = ["it", "this", "that", "everything", "it all", "all of it", "the message", "my message", "this message", "the text", "this text"]
     private static let links: Set<String> = [
@@ -130,8 +138,10 @@ public struct SpokenCommand: Equatable, Sendable {
             guard let object = (1...3).last(where: { after.count > $0 && objects.contains(after.prefix($0).joined(separator: " ")) }) else { return nil }
             return called(after.dropFirst(object), isSure: isSure, own: own).map(Order.tone)
         }
-        // "In a formal tone, please" and "Saywell, formal".
-        if name > 0 || (isAlone && words.count > 1 && kinds.contains(words.last ?? "")) { return called(words, isSure: true, own: own).map(Order.tone) }
+        // "Saywell, formal" and "In a formal tone, please". But "the short one" and "the short way" are answers to somebody.
+        let last = words.last ?? ""
+        let isTone = ["tone", "style", "voice", "mode", "version"].contains(last) || (first == "in" && ["way", "words"].contains(last))
+        if name > 0 || (isAlone && words.count > 1 && isTone) { return called(words, isSure: name > 0, own: own).map(Order.tone) }
         return nil
     }
 
@@ -167,12 +177,13 @@ public struct SpokenCommand: Equatable, Sendable {
         case "shorter": return .shorter
         case "short", "brief", "briefer": return isSure ? .shorter : nil
         case "clean", "cleaner": return isSure ? .clean : nil
-        // Real words that sound like "formal".
-        case "firm", "farm", "form", "warm", "firmer", "farmer", "warmer", "normal": return nil
+        // Real words that sound like "formal", "casual" and "shorter".
+        case "firm", "farm", "form", "warm", "firmer", "firmly", "farmer", "warmer", "normal", "female", "thermal", "cozy", "cosy", "shelter": return nil
         default: break
         }
-        // An accent, or a noisy room: "make it former".
-        let known = [("formal", Tone.formal), ("casual", .casual), ("shorter", .shorter)] + names.filter { $0.name.count >= 4 }.map { ($0.name, $0.tone) }
+        // An accent, or a noisy room: "make it former". A short name of the user's own sounds like too
+        // many other words: "make it ready" is no "make it radio".
+        let known = [("formal", Tone.formal), ("casual", .casual), ("shorter", .shorter)] + names.filter { $0.name.count >= 8 }.map { ($0.name, $0.tone) }
         let best = known.map { (tone: $0.1, score: SoundAlike.score(said, $0.0)) }.max { $0.score < $1.score }
         return best.flatMap { $0.score >= 0.87 ? $0.tone : nil }
     }

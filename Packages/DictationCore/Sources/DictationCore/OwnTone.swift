@@ -35,8 +35,15 @@ public struct OwnTone: Codable, Hashable, Sendable, Identifiable {
 
     var example: (said: String, written: String)? { said.isEmpty || written.isEmpty ? nil : (said, written) }
 
-    /// What the user put into the tone. A message may hold these words without anyone saying them.
-    var ownWords: String { [name, how, written].joined(separator: "\n") }
+    /// What the tone may add to a message without anyone saying it.
+    var ownWords: String { [name, how, added].joined(separator: "\n") }
+
+    /// What the example adds to the words that were said there. The rest of it is about something else.
+    var added: String {
+        guard let example else { return "" }
+        let said = Set(TextStats.words(example.said))
+        return example.written.split(separator: " ").filter { said.isDisjoint(with: TextStats.words(String($0))) }.joined(separator: " ")
+    }
 
     /// To start from, as making up the first one is the hardest.
     public static let ideas = [

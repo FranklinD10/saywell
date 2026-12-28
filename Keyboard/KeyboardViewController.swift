@@ -708,7 +708,10 @@ final class KeyboardViewController: UIInputViewController {
             } else if waited > 8 {
                 abandon("Saywell didn't answer. What you said is saved in the app.")
             }
-        case .cleaning, .draft:
+        case .draft:
+            // Back from opening the app to add something to the text that waits.
+            if listening, link.startRequested(now: now) { start() }
+        case .cleaning:
             break
         }
     }
@@ -720,7 +723,8 @@ final class KeyboardViewController: UIInputViewController {
         learnFromCorrections()
         let understood = understand(raw)
         // The AI may be at work on the same words already, as they stood before their last full stop.
-        let early = ahead.flatMap { LiveWords.isSame($0.words, raw) ? understand($0.words).heard : nil }
+        let before = ahead.flatMap { LiveWords.isSame($0.words, raw) ? understand($0.words) : nil }
+        let early = before.flatMap { $0.isSame(as: understood) ? $0.heard : nil }
         if early == nil { forgetLive() }
         let all = understood.all
         let command = understood.command
@@ -743,21 +747,8 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// What was meant by what was heard.
-    private struct Understood {
-        /// The message, with known mishearings put right.
-        var heard: VoiceMemory.Corrected
-        /// The same with what was said to Saywell itself.
-        var all: VoiceMemory.Corrected
-        var command: SpokenCommand?
-    }
-
     private func understand(_ raw: String) -> Understood {
-        // Words this speaker is known to be misheard on are put right first.
-        let voice = DictateLink.place.readVoice()
-        let all = voice.correct(raw, sense: typing.sense)
-        let command = SpokenCommand.find(in: raw, own: ownTones) ?? SpokenCommand.find(in: all.text, own: ownTones)
-        return Understood(heard: command.map { voice.correct($0.rest, sense: typing.sense) } ?? all, all: all, command: command)
+        Understood(raw, voice: DictateLink.place.readVoice(), sense: typing.sense, own: ownTones)
     }
 
     // MARK: Working ahead

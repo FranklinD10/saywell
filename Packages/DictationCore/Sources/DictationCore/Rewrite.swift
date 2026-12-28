@@ -104,13 +104,12 @@ public enum Rewrite {
     /// The rewrite to use, or nil when the model's answer shouldn't replace the text.
     public static func accept(original: String, rewritten raw: String, style: Style) -> String? {
         let answer = CleanupPrompt.sanitize(raw.replacingOccurrences(of: "<text>", with: "").replacingOccurrences(of: "</text>", with: ""))
-        let mayAdd = style.own?.ownWords ?? ""
-        guard !isChatter(answer, original: original), let text = Unsaid.strip(answer, original: original, mayAdd: mayAdd) else { return nil }
+        guard !isChatter(answer, original: original), let text = Unsaid.strip(answer, original: original, mayAdd: style.own?.ownWords ?? "") else { return nil }
         guard !text.isEmpty, text != original.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         let before = TextStats.words(original).count
         let after = TextStats.words(text).count
-        guard after <= before * 2 + (mayAdd.isEmpty ? 12 : 20),
-            SameMeaning.isKept(said: original, written: text, mayLeaveOut: style == .shorter, mayAdd: mayAdd)
+        guard after <= before * 2 + (style.own == nil ? 12 : 20),
+            SameMeaning.isKept(said: original, written: text, mayLeaveOut: style == .shorter, tone: style.own)
         else { return nil }
         if style == .shorter, after >= before { return nil }
         return text

@@ -5,16 +5,18 @@ import Foundation
 /// not an answer to it. People send the text without reading it again, so when in doubt the answer
 /// is no, and their own words are typed.
 enum SameMeaning {
-    /// `mayLeaveOut` is for the tone that makes a message shorter, `mayAdd` for a tone of the user's
-    /// own: what they put into it may be in the text without having been said.
-    static func isKept(said: String, written: String, mayLeaveOut: Bool = false, mayAdd: String = "") -> Bool {
+    /// `mayLeaveOut` is for the tone that makes a message shorter. What the user put into a `tone` of
+    /// their own may be in the text without having been said, but a number or a time only when the
+    /// description asks for it: the price in its example belongs to the example.
+    static func isKept(said: String, written: String, mayLeaveOut: Bool = false, tone: OwnTone? = nil) -> Bool {
         let (said, written) = (plain(said), plain(written))
-        let known = mayAdd.isEmpty ? said : said + "\n" + plain(mayAdd)
+        let asked = tone.map { said + "\n" + plain($0.name + "\n" + $0.how) } ?? said
+        let shown = tone.map { asked + "\n" + plain($0.added) } ?? said
         return !isRefusal(written, said: said) && !isAnswer(written, to: said)
             && deniesAlike(said: said, written: written)
-            && numbersMatch(said: said, written: written, mayLeaveOut: mayLeaveOut, known: known)
-            && newNames(in: written, said: known).isEmpty && !namesNewTime(written, said: known)
-            && (mayLeaveOut || !mayAdd.isEmpty || !isCutShort(written, said: said))
+            && numbersMatch(said: said, written: written, mayLeaveOut: mayLeaveOut, known: asked)
+            && newNames(in: written, said: shown).isEmpty && !namesNewTime(written, said: asked)
+            && (mayLeaveOut || tone != nil || !isCutShort(written, said: said))
     }
 
     private static func plain(_ text: String) -> String {

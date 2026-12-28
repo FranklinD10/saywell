@@ -23,6 +23,8 @@ import Testing
         ("come and get me make it casual", "come and get me", .casual),
         ("i am coming make it casual no wait make it shorter", "i am coming", .shorter),
         ("i said no make it formal", "i said no", .formal),
+        ("tell him i am not coming but make it casual", "tell him i am not coming", .casual),
+        ("that is all make it formal", "that is all", .formal),
     ])
     func atTheEnd(heard: String, rest: String, tone: Tone) {
         #expect(SpokenCommand.find(in: heard) == SpokenCommand(order: .tone(tone), rest: rest))
@@ -31,6 +33,7 @@ import Testing
     @Test(arguments: [
         ("make it formal", Tone.formal), ("Make it formal.", .formal), ("um make it formal", .formal), ("no make it casual", .casual), ("Make it short.", .shorter),
         ("Shorten it", .shorter), ("make it clean", .clean), ("In a formal tone, please.", .formal), ("Okay, now make it a little bit more casual for me", .casual),
+        ("In a formal way", .formal), ("a shorter version please", .shorter), ("Saywell, the short one", .shorter),
     ])
     func onItsOwn(heard: String, tone: Tone) {
         #expect(SpokenCommand.find(in: heard) == SpokenCommand(order: .tone(tone), rest: ""))
@@ -44,6 +47,9 @@ import Testing
         "forget it", "delete that", "cancel it", "you can scratch that", "those were my exact words", "tell them how to make it formal", "say it", "write it down",
         "i hope you make it formal", "you make it formal", "tell him make it formal", "please make it for me", "make it formula one",
         "turn it off", "put it in the car", "change it", "make this quick", "you say well done to him", "let's make it official", "", "   ", "!",
+        "The short one.", "the formal one", "A casual one.", "The short way.", "the short version", "The clean version.", "a short message", "in the short one",
+        "We should probably make it formal", "I will definitely make it shorter", "that would really make it casual", "Probably make it formal", "you better make it formal",
+        "She said make it casual", "he says make it formal", "maybe make it casual", "we can only make it formal", "make it female", "make it cozy",
     ])
     func messagesStayWhole(heard: String) {
         #expect(SpokenCommand.find(in: heard) == nil)
@@ -66,6 +72,24 @@ import Testing
         #expect(find("In my radio voice") == .init(order: .tone(.own(radio)), rest: ""))
         #expect(find("turn on the radio") == nil)
         #expect(find("my boss is here") == nil)
+        // They sound like "radio", and are ordinary words.
+        #expect(["I am coming for the car, make it ready.", "make it ready", "make it red", "put it in the road"].allSatisfy { find($0) == nil })
+        let character = OwnTone(name: "In character", how: "Like a policeman")
+        #expect(SpokenCommand.find(in: "come here make it in characters", own: [character]) == .init(order: .tone(.own(character)), rest: "come here"))
         #expect(SpokenCommand.find(in: "come here make it radio") == nil)
+    }
+
+    /// The full stop that comes in last can tell a command from the message.
+    @Test func aHeadStartOnOtherWordsIsNotUsed() {
+        func understood(_ raw: String) -> Understood { Understood(raw, voice: VoiceMemory(), sense: WordSense(support: { _, _, _ in 0 }, isWord: { _ in true })) }
+        for (live, final) in [("Tell them I can't make it formal", "Tell them I can't. Make it formal."), ("Come if you can make it casual", "Come if you can. Make it casual.")] {
+            #expect(LiveWords.isSame(live, final))
+            #expect(understood(live).command == nil && understood(final).command != nil)
+            #expect(!understood(live).isSame(as: understood(final)))
+        }
+        #expect(understood("I can't come tonight make it formal").isSame(as: understood("I can't come tonight. Make it formal.")))
+        #expect(understood("I can't come tonight").isSame(as: understood("I can't come tonight.")))
+        #expect(!understood("I can't come tonight make it formal").isSame(as: understood("I can't come tonight make it casual")))
+        #expect(understood("I can't come tonight. Make it formal.").all.text == "I can't come tonight. Make it formal.")
     }
 }

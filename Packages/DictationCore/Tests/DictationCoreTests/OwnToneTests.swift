@@ -43,6 +43,19 @@ import Testing
         #expect(Rewrite.acceptTone(original: "Radio check", rewritten: "Radio check", style: .own(radio)) == "Radio check")
     }
 
+    /// The price, the time and the name in the example are about something else.
+    @Test func theExampleIsNotMixedIn() {
+        let business = OwnTone.ideas[2]
+        #expect(Rewrite.acceptTone(original: "i can sell you the bike", rewritten: "I can let you have the bike. It's a good deal.", style: .own(business)) != nil)
+        #expect(Rewrite.acceptTone(original: "i can sell you the bike", rewritten: "I can let you have the bike for five thousand. It's a good deal.", style: .own(business)) == nil)
+        #expect(Rewrite.acceptTone(original: "i can sell you the bike", rewritten: "I can let you have the bike for 5,000.", style: .own(business)) == nil)
+        let chief = OwnTone(name: "Yes chief", how: "Like a soldier, 24/7 on duty.", said: "marcus the car will be ready tomorrow", written: "Marcus, the car will be ready tomorrow, Chief.")
+        #expect(Rewrite.acceptTone(original: "the bike is ready", rewritten: "The bike is ready, Chief.", style: .own(chief)) == "The bike is ready, Chief.")
+        #expect(Rewrite.acceptTone(original: "the bike is ready", rewritten: "The bike is ready, Marcus.", style: .own(chief)) == nil)
+        #expect(Rewrite.acceptTone(original: "the bike is ready", rewritten: "The bike will be ready tomorrow, Chief.", style: .own(chief)) == nil)
+        #expect(Rewrite.acceptTone(original: "i am here", rewritten: "I am here 24/7, Chief.", style: .own(chief)) == "I am here 24/7, Chief.")
+    }
+
     @Test func aPickIsRemembered() {
         let tone = Tone.own(radio)
         #expect(Tone(key: tone.key, own: [police, radio]) == tone)
