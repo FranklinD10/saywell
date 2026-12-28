@@ -29,12 +29,8 @@ enum Brain: String, CaseIterable {
     /// it is ready. In games that is the only place where it can be corrected.
     static func writesFirst(inGame: Bool) -> Bool {
         if let chosen = shared.object(forKey: writesFirstKey(inGame: inGame)) as? Bool { return chosen }
-        // What "See the text first" was set to, up to version 0.5.
-        switch shared.string(forKey: "showsFirst") {
-        case "always": return true
-        case "never": return false
-        default: return inGame
-        }
+        // Up to version 0.5 the setting "See the text first" could be on everywhere.
+        return inGame || shared.string(forKey: "showsFirst") == "always"
     }
 
     static func setWritesFirst(_ on: Bool, inGame: Bool) { shared.set(on, forKey: writesFirstKey(inGame: inGame)) }
