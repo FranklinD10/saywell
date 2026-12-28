@@ -8,6 +8,9 @@ on:
       quick:
         description: Only see whether it builds
         type: boolean
+      engine:
+        description: Also fetch the open speech engine and try it
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -76,6 +79,26 @@ jobs:
           path: |
             pictures
             stacks
+            build.log
+            test.log
+            keyboard.log
+  engine:
+    name: Try the open speech engine
+    if: github.event_name == 'workflow_dispatch' && inputs.engine
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install --quiet xcodegen && xcodegen generate
+      - run: bash scripts/simulator.sh testOpenEngine
+      - run: grep -h "ENGINE in" test.log; grep -hE "second|limit" keyboard.log | tail -20 | cut -c1-200
+        if: always()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-engine
+          path: |
+            pictures
             build.log
             test.log
             keyboard.log

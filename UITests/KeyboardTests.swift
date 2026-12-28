@@ -243,6 +243,26 @@ final class KeyboardTests: XCTestCase {
         picture("learned-1")
     }
 
+    /// Fetches the open speech engine and has it read a sentence, in the app and then inside the
+    /// keyboard. It needs the internet and some minutes, so it only runs when it is asked for.
+    func testOpenEngine() {
+        let app = launch(["-openEngine"])
+        let heard = app.staticTexts["engineHeard"]
+        XCTAssertTrue(heard.waitForExistence(timeout: 900), "The engine never answered")
+        XCTAssertTrue(heard.label.lowercased().contains("garage"), "The app heard: \(heard.label)")
+        print("ENGINE in the app: \(heard.label)")
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        box.tap()
+        showSaywell(app)
+        for _ in 0..<8 where !(box.value as? String ?? "").contains("garage") {
+            app.buttons["dictateMic"].tap()
+            RunLoop.current.run(until: Date.now + 12)
+        }
+        print("ENGINE in the keyboard: \(box.value as? String ?? "")")
+        picture("engine-1-keyboard")
+        XCTAssertTrue((box.value as? String ?? "").contains("garage"), "The keyboard typed: \(box.value as? String ?? "")")
+    }
+
     private func press(_ name: String, in app: XCUIApplication) {
         let key = app.keys.matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch
         XCTAssertTrue(key.waitForExistence(timeout: 5), "No key called \(name)")

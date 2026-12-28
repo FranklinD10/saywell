@@ -11,6 +11,9 @@ final class SecondReading {
     /// Two minutes: longer than the keyboard records.
     private static let longest = 120 * 16_000
 
+    /// The dictation being recorded or read right now.
+    private static weak var current: SecondReading?
+
     private let converter: AVAudioConverter
     private let from: AVAudioFormat
     private let to: AVAudioFormat
@@ -27,6 +30,7 @@ final class SecondReading {
         self.to = to
         self.converter = converter
         converter.primeMethod = .none
+        Self.current = self
         // It loads while the user speaks.
         Self.load()
     }
@@ -65,9 +69,33 @@ final class SecondReading {
             Self.report(String(format: "Works, %.1f seconds", took))
             MemoryLog.note(String(format: "second-reading took=%.1fs", took))
         }
-        await Self.rest()
+        if Self.current === self { Self.current = nil }
+        if text == nil {
+            // Not ready in time, as happens the first time. It gets ready anyway, for the next one.
+            Task {
+                try? await OpenSpeech.getReady()
+                if Self.current == nil { await Self.rest() }
+            }
+        } else {
+            await Self.rest()
+        }
         return text
     }
+
+    #if DEBUG
+        /// Reads a sound file through the same steps as a recording, for a test without a microphone.
+        static func read(fileAt url: URL) async -> String? {
+            guard let file = try? AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true),
+                let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+                (try? file.read(into: buffer)) != nil, let samples = buffer.int16ChannelData?[0],
+                let reading = SecondReading(sampleRate: file.processingFormat.sampleRate)
+            else { return nil }
+            for start in stride(from: 0, to: Int(buffer.frameLength), by: 4096) {
+                reading.append(Data(bytes: samples + start, count: min(4096, Int(buffer.frameLength) - start) * 2))
+            }
+            return await reading.text()
+        }
+    #endif
 
     // MARK: Memory
 

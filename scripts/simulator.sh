@@ -37,6 +37,12 @@ xcrun simctl bootstatus "$udid" -b | tail -1
 say "Turning Saywell's keyboard on"
 # iOS only keeps a keyboard in its list when the app that brings it is there.
 xcrun simctl install "$udid" build/Build/Products/Debug-iphonesimulator/Saywell.app
+if [[ " $* " == *" testOpenEngine "* ]]; then
+  # Something to listen to: a simulator has no microphone.
+  shared=$(xcrun simctl get_app_container "$udid" io.github.franklind10.saywell groups | awk '{ print $2; exit }')
+  /usr/bin/say -o "$shared/try.wav" --data-format=LEI16@22050 "Please bring the car to the garage at seven. I will be there in ten minutes."
+  ls -la "$shared/try.wav"
+fi
 inside defaults write -g AppleKeyboards -array "$keyboard" "en_US@sw=QWERTY;hw=Automatic"
 inside defaults write -g AppleKeyboardsExpanded -int 1
 prefer() { inside defaults write com.apple.keyboard.preferences "$@"; }

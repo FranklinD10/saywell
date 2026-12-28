@@ -10,11 +10,35 @@
         @State private var sent: [String] = []
         private let isGame = ProcessInfo.processInfo.arguments.contains("-game")
         @FocusState private var focused: Bool
+        private let triesEngine = ProcessInfo.processInfo.arguments.contains("-openEngine")
+        @State private var engineHeard = ""
 
         init() {
             // Tells the keyboard to use a set sentence and set rewrites: a simulator has neither
             // a voice nor Apple's AI.
             DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-scripted"), forKey: "scripted")
+            DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-openEngine"), forKey: "readsSound")
+        }
+
+        /// Fetches the open engine and has it read the sentence the script put in the shared folder.
+        private func tryEngine() async {
+            guard triesEngine,
+                let sound = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: DictateLink.group)?
+                    .appendingPathComponent("try.wav")
+            else { return }
+            do {
+                if !OpenSpeech.isInstalled { try await OpenSpeech.download { _ in } }
+                SpeechEngine.current = .cohere
+                let started = Date.now
+                let first = try await OpenSpeech.transcribe(fileAt: sound)
+                let loaded = Date.now
+                _ = try await OpenSpeech.transcribe(fileAt: sound)
+                engineHeard = String(
+                    format: "%@ (first %.1f s, then %.1f s)", first, loaded.timeIntervalSince(started), Date.now.timeIntervalSince(loaded))
+                await OpenSpeech.letGo()
+            } catch {
+                engineHeard = "failed: \(error)"
+            }
         }
 
         var body: some View {
@@ -41,8 +65,10 @@
                         .focused($focused)
                         .accessibilityIdentifier("demoBox")
                 }
+                if !engineHeard.isEmpty { Text(verbatim: engineHeard).accessibilityIdentifier("engineHeard") }
                 Spacer()
             }
+            .task { await tryEngine() }
             .padding(24)
             .onAppear { focused = !isGame }
         }

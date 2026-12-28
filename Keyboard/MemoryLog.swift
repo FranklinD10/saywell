@@ -30,7 +30,12 @@ enum MemoryLog {
     /// Memory in use, and how much more iOS will let the keyboard take, in megabytes.
     static var room: (used: Double, left: Double) {
         let now = reading()
-        return (now.used, now.available)
+        #if targetEnvironment(simulator)
+            // iOS sets no limit there.
+            return (now.used, 1_000)
+        #else
+            return (now.used, now.available)
+        #endif
     }
 
     /// Memory in use and what iOS allows, in a few words.

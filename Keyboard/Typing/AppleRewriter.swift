@@ -104,6 +104,11 @@ enum Rewriter {
     enum Scripted {
         static var isOn: Bool { DictateLink.defaults.bool(forKey: "scripted") }
         static let speech = "um hey i cant come to the the meeting tonight sorry"
+        /// A spoken sentence that the script which runs the tests puts here, for the open engine.
+        static var sound: URL? {
+            guard DictateLink.defaults.bool(forKey: "readsSound") else { return nil }
+            return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: DictateLink.group)?.appendingPathComponent("try.wav")
+        }
 
         static func rewrite(_ text: String, style: Rewrite.Style) -> String? {
             guard isOn else { return nil }

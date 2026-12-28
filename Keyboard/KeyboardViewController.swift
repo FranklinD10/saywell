@@ -282,6 +282,10 @@ final class KeyboardViewController: UIInputViewController {
             mode = .finishing
         case .idle, .notice, .opening:
             #if DEBUG
+                if let sound = Scripted.sound {
+                    Task { finish(raw: await SecondReading.read(fileAt: sound) ?? "not ready", id: UUID(), recordedHereAt: .now) }
+                    return
+                }
                 if Scripted.isOn {
                     finish(raw: Scripted.speech, id: UUID(), recordedHereAt: .now)
                     return
