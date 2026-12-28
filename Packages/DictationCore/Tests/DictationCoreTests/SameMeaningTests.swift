@@ -21,6 +21,7 @@ import Testing
         ("bring five bags at seven", "Please bring the bags at seven."),
         ("i will pay five thousand", "I will pay 50,000."),
         ("see you tomorrow", "See you tomorrow at 9."),
+        ("my number is 0777123456", "My number is 0777123465."),
         // Names
         ("i will meet him tomorrow", "I will meet John tomorrow."),
         // Half of it gone
@@ -47,6 +48,8 @@ import Testing
         ("the two of us will come at 5pm", "Both of us will arrive at 5:00 PM."),
         ("we started in twenty twenty six", "We started in 2026."),
         ("call me on 0777 123 456", "Please call me on 0777123456."),
+        ("call me on oh seven double seven one two three four five six", "Please call me on 0777123456."),
+        ("oh bring five bags", "Oh, please bring five bags."),
         ("bring me the 2nd box", "Please bring me the second box."),
         ("i want one of them", "I would like one of them."),
         ("see you on sat", "See you on Saturday."),
@@ -77,6 +80,9 @@ import Testing
         #expect(CleanupGuard.check(raw: "um i am not coming tonight sorry", cleaned: "I am coming tonight, sorry.") == .reject(.lostContent))
         #expect(CleanupGuard.check(raw: "i am actually not coming tonight", cleaned: "I am coming tonight.") == .reject(.lostContent))
         #expect(CleanupGuard.check(raw: "um i am not coming tonight sorry", cleaned: "I am not coming tonight, sorry.") == .accept)
+        let long = "tell the driver to bring the blue car behind the big market and pay him five thousand before lunch"
+        #expect(CleanupGuard.check(raw: long, cleaned: "Tell the driver to bring the blue car behind the big market and pay him 5,000 before lunch.") == .accept)
+        #expect(CleanupGuard.check(raw: long, cleaned: "Tell the driver to bring the blue car behind the big market and pay him 15,000 before lunch.") == .reject(.addedContent))
         #expect(CleanupGuard.check(raw: "let's meet at 5 sorry 6 at the usual place", cleaned: "Let's meet at 6 at the usual place.") == .accept)
         #expect(CleanupGuard.check(raw: "actually there is no food in the house", cleaned: "There is food in the house.") == .reject(.lostContent))
         #expect(CleanupGuard.check(raw: "actually i will not", cleaned: "I will.") == .reject(.lostContent))

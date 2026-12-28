@@ -95,7 +95,8 @@ public enum CleanupGuard {
                 else { return .reject(.lostContent) }
             }
         }
-        return .accept
+        // A long message may change a word or two, but never a number.
+        return SameMeaning.numbersMatch(said: raw, written: cleaned) ? .accept : .reject(.addedContent)
     }
 
     /// The word each "not" belongs to, or "" when nothing follows it. In a message that corrects

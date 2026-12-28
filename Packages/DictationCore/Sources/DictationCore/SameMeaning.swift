@@ -177,10 +177,12 @@ enum SameMeaning {
         var loose: Set<Int> = [0, 1]
         /// All digits in a row, for phone numbers and years said in pieces.
         var digits = ""
+        /// Phone numbers and the like, digit for digit.
+        var long: Set<String> = []
 
         func knows(_ other: Numbers) -> Bool {
             if digits == other.digits { return true }
-            return other.sure.allSatisfy { sure.contains($0) || loose.contains($0) || ($0 > 99 && digits.contains(String($0))) }
+            return other.long.allSatisfy(digits.contains) && other.sure.allSatisfy { sure.contains($0) || loose.contains($0) || ($0 > 99 && digits.contains(String($0))) }
         }
 
         private static let small = [
@@ -205,9 +207,28 @@ enum SameMeaning {
                 if last != .none { numbers.add(total + part) }
                 (total, part, last) = (0, 0, .none)
             }
+            var repeats = 1
             for token in Self.evened(text).split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "'") }).map(String.init) {
-                if let digits = token.group(1, of: #"^(\d+)(?:k|am|pm|st|nd|rd|th|h|hrs?|mins?|kg|km|x|s|usd)?$"#) {
+                // "Oh seven double seven" is how people say a phone number.
+                if let times = ["double": 2, "triple": 3][token] {
                     close(&self)
+                    loose.insert(times)
+                    repeats = times
+                    continue
+                }
+                if repeats > 1, let value = Self.small[token] ?? Int(token), (0...9).contains(value) {
+                    digits += String(repeating: String(value), count: repeats)
+                    loose.insert(value)
+                    repeats = 1
+                    continue
+                }
+                repeats = 1
+                if token == "oh" || token == "o" {
+                    close(&self)
+                    digits += "0"
+                } else if let digits = token.group(1, of: #"^(\d+)(?:k|am|pm|st|nd|rd|th|h|hrs?|mins?|kg|km|x|s|usd)?$"#) {
+                    close(&self)
+                    if digits.count > 3, digits.hasPrefix("0") || digits.count > 9 { long.insert(digits) }
                     guard let value = Int(digits), digits.count < 10 else {
                         self.digits += digits
                         continue
@@ -272,7 +293,7 @@ enum SameMeaning {
         }
     }
 
-    private static func numbersMatch(said: String, written: String, mayLeaveOut: Bool) -> Bool {
+    static func numbersMatch(said: String, written: String, mayLeaveOut: Bool = false) -> Bool {
         let (before, after) = (Numbers(said), Numbers(written))
         guard before.knows(after) else { return false }
         // "At five, no, six" loses its five on purpose.
