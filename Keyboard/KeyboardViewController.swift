@@ -68,7 +68,7 @@ final class KeyboardViewController: UIInputViewController {
     /// When the last letter in the box was deleted. A finger that is still on delete is not to go
     /// on in the app.
     private var emptiedAt = Date.distantPast
-    /// The unsent message, for when the keyboard opens again. On disk too, as iOS may end the keyboard.
+    /// The unsent message as it was last saved, for when the keyboard opens again.
     private static var unsent: KeyboardLink.Unsent?
     private static let unsentLasts: TimeInterval = 3600
 
@@ -80,7 +80,8 @@ final class KeyboardViewController: UIInputViewController {
         hasCards = true
         return makeCards()
     }()
-    private var clips = Clips()
+    /// Read when they are first asked for. Most of the time the keyboard only opens to type.
+    private lazy var clips = DictateLink.place.readClips()
     private var macros = MacroList()
     /// The heading picked among the macros. 0 is all of them.
     private var macroGroup = 0
@@ -285,13 +286,12 @@ final class KeyboardViewController: UIInputViewController {
         placeGlobe()
         nameReturn()
         ownTones = DictateLink.place.readTones()
-        macros = MacroShelf.read()
-        clips = DictateLink.place.readClips()
         // Tells the app's setup screens that the keyboard is on screen with Full Access.
         try? link?.keyboardSeen(at: .now)
         if mode == .opening { mode = .idle }
-        if let unsent = Self.unsent ?? DictateLink.place.readUnsent(), Date.now.timeIntervalSince(unsent.at) < Self.unsentLasts {
-            (box, gone) = (unsent.box, unsent.gone)
+        if let unsent = DictateLink.place.readUnsent() {
+            Self.unsent = unsent
+            (box, gone) = Date.now.timeIntervalSince(unsent.at) < Self.unsentLasts ? (unsent.box, unsent.gone) : (BoxText(), nil)
         }
         lookAtTheApp()
         isUntouched = true
@@ -1420,6 +1420,8 @@ final class KeyboardViewController: UIInputViewController {
     /// Opens a page in place of the keys, or closes it again.
     private func toggle(_ panel: OpenPanel) {
         guard !isBusy else { return }
+        // The app may have changed them since.
+        if panel == .macros { macros = MacroShelf.read() }
         openPanel = openPanel == panel ? nil : panel
         guard openPanel == .clips else { return }
         guard hasFullAccess else {
@@ -1458,6 +1460,7 @@ final class KeyboardViewController: UIInputViewController {
         return cards
     }
 
+    /// Clear for the copied texts, and saving the message for the macros.
     private func panelAction() {
         if openPanel == .macros {
             // The message becomes a macro. The app is the place to name it.
