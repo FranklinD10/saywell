@@ -80,6 +80,9 @@ grep -E "error:|Test Case.*(passed|failed)|TEST (SUCCEEDED|FAILED)" test.log | s
 # The keyboard and the app write down when they stand still, and where.
 shared=$(xcrun simctl get_app_container "$udid" io.github.franklind10.saywell groups | awk '{ print $2; exit }')
 cat "$shared"/Library/Caches/stalls-*.log 2> /dev/null | xcrun swift-demangle --simplified > stalls.log || true
+# What the keyboard measured by itself.
+cat "$shared"/Library/Caches/memory.log 2> /dev/null > speed.log || true
+grep -hE " (opened|keys|ready|tone|second-)" speed.log | cut -d' ' -f2-7 | tail -60 || true
 say "Stood still: $(grep -c "free after" stalls.log || true) times"
 grep -E "^2" stalls.log | tail -20 || true
 

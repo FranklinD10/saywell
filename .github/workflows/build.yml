@@ -81,6 +81,7 @@ jobs:
           path: |
             pictures
             stalls.log
+            speed.log
             build.log
             test.log
             keyboard.log
@@ -95,7 +96,7 @@ jobs:
       - run: bash scripts/simulator.sh $TESTS
         env:
           TESTS: ${{ inputs.only }}
-      - run: grep -h "^NOTE" test.log; grep -hE "second-|opened|keys n|ready tone|tone took" keyboard.log | tail -60 | cut -c1-200
+      - run: grep -h "^NOTE" test.log
         if: always()
       - uses: actions/upload-artifact@v7
         if: always()
@@ -104,6 +105,7 @@ jobs:
           path: |
             pictures
             stalls.log
+            speed.log
             build.log
             test.log
             keyboard.log

@@ -26,7 +26,15 @@ targets:
   Saywell:
     type: application
     platform: iOS
-    sources: [App, Shared, Link]
+    sources:
+      - App
+      - Shared
+      - Link
+      # Shown on the Licences page.
+      - path: LICENSE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     dependencies:
       - package: DictationCore
       - package: TypingModel
