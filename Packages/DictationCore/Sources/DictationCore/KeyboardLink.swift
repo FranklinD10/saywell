@@ -219,6 +219,20 @@ public struct KeyboardLink: Sendable {
         read(PersonalDictionary.self, from: dictionaryURL)
     }
 
+    // MARK: What was learned about the speaker
+
+    /// The app and the keyboard each write a file of their own, so neither overwrites the other's.
+    public enum VoicePart: String, CaseIterable, Sendable { case app, keyboard }
+
+    private func voiceURL(_ part: VoicePart) -> URL { directory.appendingPathComponent("voice-\(part.rawValue).json") }
+
+    public func writeVoice(_ memory: VoiceMemory, _ part: VoicePart) throws { try write(memory, to: voiceURL(part)) }
+
+    public func readVoice(_ part: VoicePart) -> VoiceMemory { read(VoiceMemory.self, from: voiceURL(part)) ?? VoiceMemory() }
+
+    /// Both parts together, which is what corrects a transcript.
+    public func readVoice() -> VoiceMemory { readVoice(.app).merged(with: readVoice(.keyboard)) }
+
     // MARK: Keyboard presence
 
     /// How long the keyboard may go quiet before the app treats it as gone.

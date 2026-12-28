@@ -4,8 +4,9 @@ import Foundation
 /// 0.9 for "former" and "formal", 0.1 for "yes" and "no". It tells a word that was misheard from
 /// one the speaker changed their mind about.
 public enum SoundAlike {
-    public static func score(_ a: String, _ b: String) -> Double {
-        let x = sounds(a), y = sounds(b)
+    public static func score(_ a: String, _ b: String) -> Double { score(sounds(a), sounds(b)) }
+
+    static func score(_ x: [Character], _ y: [Character]) -> Double {
         guard !x.isEmpty, !y.isEmpty else { return 0 }
         var above = [0.0]
         for (j, sound) in y.enumerated() { above.append(above[j] + leftOut(sound, isLast: j == y.count - 1)) }

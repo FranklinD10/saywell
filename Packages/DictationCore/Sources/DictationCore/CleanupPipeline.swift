@@ -38,16 +38,18 @@ public struct CleanupPipeline: Sendable {
     private let chunkTimeout: Duration
     private let guardLevel: CleanupGuard.Level
     private let rules: Bool
+    private let doubts: [VoiceMemory.Doubt]
 
     /// `fallback` is tried for a chunk when `cleaner` fails or times out. It is not tried when
     /// the guard rejects the output: a model that changed the message does not get a second vote.
     /// With no `cleaner` at all, the rules do the whole job. `rules: false` leaves a chunk with
     /// no accepted output exactly as heard and an accepted one exactly as the model wrote it,
-    /// for measuring a model by itself.
+    /// for measuring a model by itself. `doubts` are words the cleaner may take for others.
     public init(
         cleaner: (any Cleaner)?, fallback: (any Cleaner)? = nil, chunkTimeout: Duration = .seconds(20),
-        guardLevel: CleanupGuard.Level = .standard, rules: Bool = true
+        guardLevel: CleanupGuard.Level = .standard, rules: Bool = true, doubts: [VoiceMemory.Doubt] = []
     ) {
+        self.doubts = doubts
         self.rules = rules
         self.guardLevel = guardLevel
         self.cleaner = cleaner
@@ -87,7 +89,7 @@ public struct CleanupPipeline: Sendable {
             let cleaned = output.map(CleanupPrompt.sanitize)
 
             if let cleaned {
-                switch CleanupGuard.check(raw: chunk, cleaned: cleaned, level: guardLevel) {
+                switch CleanupGuard.check(raw: VoiceMemory.settled(chunk, doubts: doubts, by: cleaned), cleaned: cleaned, level: guardLevel) {
                 case .accept:
                     // A model can hand back a stutter or a taken-back number untouched, and can
                     // leave a menu path as a sentence. The fixed steps run after it, so those

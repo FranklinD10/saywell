@@ -89,11 +89,39 @@ public struct WordMatch: Sendable, Equatable {
 
     private static let spoken: [String: [String]] = [
         "gonna": ["going", "to"], "wanna": ["want", "to"], "gotta": ["got", "to"], "okay": ["ok"], "alright": ["all", "right"],
-        "o'clock": ["oclock"], "mister": ["mr"], "cause": ["because"],
+        "o'clock": ["oclock"], "mister": ["mr"], "cause": ["because"], "1st": ["first"], "2nd": ["second"], "3rd": ["third"],
+        "that's": ["that", "is"], "it's": ["it", "is"], "he's": ["he", "is"], "she's": ["she", "is"], "there's": ["there", "is"],
+        "here's": ["here", "is"], "what's": ["what", "is"], "where's": ["where", "is"], "who's": ["who", "is"], "let's": ["let", "us"],
     ]
     private static let tens = [
         "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
     ]
+
+    /// The number that starts at `index`, written out or in digits, and how many words it takes:
+    /// "two hundred and fifty" is 250, and four words.
+    private static func number(in words: [String], at index: Int) -> (value: Int, count: Int)? {
+        func small(_ at: Int) -> (value: Int, count: Int)? {
+            guard words.indices.contains(at) else { return nil }
+            if let ten = tens[words[at]] {
+                if words.indices.contains(at + 1), let one = TextStats.numberWords[words[at + 1]].flatMap(Int.init), (1...9).contains(one) {
+                    return (ten + one, 2)
+                }
+                return (ten, 1)
+            }
+            return TextStats.numberWords[words[at]].flatMap(Int.init).map { ($0, 1) }
+        }
+        guard var (value, count) = small(index) else { return nil }
+        for (name, size) in [("hundred", 100), ("thousand", 1000)] where words.indices.contains(index + count) && words[index + count] == name {
+            value *= size
+            count += 1
+            let and = words.indices.contains(index + count) && words[index + count] == "and" ? 1 : 0
+            if let rest = small(index + count + and), rest.value < size {
+                value += rest.value
+                count += and + rest.count
+            }
+        }
+        return (value, count)
+    }
 
     private static func tokens(_ text: String) -> (words: [String], units: [Unit]) {
         let written = text
@@ -102,22 +130,26 @@ public struct WordMatch: Sendable, Equatable {
             .replacingOccurrences(of: #"(\d)\s?%"#, with: "$1 percent", options: .regularExpression)
             .replacingOccurrences(of: #"(\d)(am|pm)\b"#, with: "$1 $2", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: #"\b([ap])\.\s?m\b\.?"#, with: "$1m", options: [.regularExpression, .caseInsensitive])
-        let words = written.split { !($0.isLetter || $0.isNumber || $0 == "'") }
-            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "'")) }.filter { !$0.isEmpty }
+        func isPart(_ character: Character) -> Bool { character.isLetter || character.isNumber || character == "'" }
+        // A word is kept as it is written, "Wi-Fi" and "3:30" too, and compared piece by piece.
+        let words = written.split(whereSeparator: \.isWhitespace).compactMap { part -> String? in
+            guard let first = part.firstIndex(where: { $0.isLetter || $0.isNumber }), let last = part.lastIndex(where: { $0.isLetter || $0.isNumber })
+            else { return nil }
+            return String(part[first...last])
+        }
+        let small = words.map { $0.lowercased() }
         var units: [Unit] = []
-        for (index, word) in words.enumerated() {
-            let key = word.lowercased()
-            if let ten = tens[key] {
-                units.append(Unit(key: String(ten), word: index))
-            } else if let last = units.last, let ten = Int(last.key), ten >= 20, ten % 10 == 0, ten < 100, last.word == index - 1,
-                tens[words[index - 1].lowercased()] != nil, let one = Int(TextStats.numberWords[key] ?? key), (1...9).contains(one)
-            {
-                // "twenty five" is 25.
-                units[units.count - 1] = Unit(key: String(ten + one), word: index - 1)
-                units.append(Unit(key: "", word: index))
-            } else {
-                units += (spoken[key] ?? TextStats.normalise(key)).map { Unit(key: $0, word: index) }
+        var index = 0
+        while index < words.count {
+            if let number = number(in: small, at: index) {
+                units.append(Unit(key: String(number.value), word: index))
+                index += number.count
+                continue
             }
+            for piece in small[index].split(whereSeparator: { !isPart($0) }).map(String.init) {
+                units += (spoken[piece] ?? TextStats.normalise(piece)).map { Unit(key: $0, word: index) }
+            }
+            index += 1
         }
         return (words, units.filter { !$0.key.isEmpty })
     }
@@ -133,14 +165,24 @@ public struct WordMatch: Sendable, Equatable {
 
     private static let digits = Dictionary(TextStats.numberWords.map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
 
-    /// Words run together, so that "5 City" is seen to be "FiveCity".
-    private static func together(_ words: ArraySlice<String>) -> String { words.map { digits[$0] ?? $0 }.joined() }
+    /// Whether words run together make another one: "5 City" is "FiveCity", and "4 7 2" is "472".
+    private static func joins(_ words: ArraySlice<String>, _ whole: String) -> Bool {
+        words.joined() == whole || words.map { digits[$0] ?? $0 }.joined() == whole
+    }
 
     /// The cheapest way to turn one list of words into the other.
     private static func align(_ a: [String], _ b: [String], isInside: Bool) -> [Step] {
         var cost = [[Double]](repeating: [Double](repeating: 0, count: b.count + 1), count: a.count + 1)
         var from = [[(Int, Int, Step.Kind)]](
             repeating: [(Int, Int, Step.Kind)](repeating: (0, 0, .same), count: b.count + 1), count: a.count + 1)
+        var known: [String: [Character]] = [:]
+        func sounds(_ word: String) -> [Character] {
+            if let known = known[word] { return known }
+            let new = SoundAlike.sounds(word)
+            known[word] = new
+            return new
+        }
+        let (ours, theirs) = (a.map(sounds), b.map(sounds))
         for i in 0...a.count {
             for j in 0...b.count where i > 0 || j > 0 {
                 var best = Double.infinity
@@ -152,11 +194,11 @@ public struct WordMatch: Sendable, Equatable {
                         offer(cost[i - 1][j - 1], (1, 1, .same))
                     } else {
                         // Of two equal ways, the one that pairs words that sound alike.
-                        offer(cost[i - 1][j - 1] + 1 - 0.01 * SoundAlike.score(a[i - 1], b[j - 1]), (1, 1, .other))
+                        offer(cost[i - 1][j - 1] + 1 - 0.01 * SoundAlike.score(ours[i - 1], theirs[j - 1]), (1, 1, .other))
                     }
                     for size in 2...3 {
-                        if j >= size, together(b[(j - size)..<j]) == a[i - 1] { offer(cost[i - 1][j - size], (1, size, .joined)) }
-                        if i >= size, together(a[(i - size)..<i]) == b[j - 1] { offer(cost[i - size][j - 1], (size, 1, .joined)) }
+                        if j >= size, joins(b[(j - size)..<j], a[i - 1]) { offer(cost[i - 1][j - size], (1, size, .joined)) }
+                        if i >= size, joins(a[(i - size)..<i], b[j - 1]) { offer(cost[i - size][j - 1], (size, 1, .joined)) }
                     }
                 }
                 if i > 0 { offer(cost[i - 1][j] + 1, (1, 0, .other)) }

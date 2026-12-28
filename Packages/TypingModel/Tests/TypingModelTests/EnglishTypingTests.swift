@@ -94,3 +94,14 @@ func taps(_ word: String, _ keys: EnglishTyping.Keys) -> [CGPoint] { word.map { 
         #expect(typing.nextWords(after: "thank").contains("you"))
     }
 }
+
+/// Which of two words the words around it speak for.
+@Suite struct WordSupportTests {
+    @Test func neighboursSpeakForAWord() throws {
+        let english = try #require(EnglishTyping())
+        #expect(english.support(for: "former", after: "my", before: "boss") > english.support(for: "formal", after: "my", before: "boss"))
+        #expect(english.support(for: "three", after: "have", before: "children") > english.support(for: "tree", after: "have", before: "children"))
+        #expect(english.support(for: "qzxv", after: "the", before: "is") == 0)
+        #expect(english.support(for: "formal", after: nil, before: nil) == 0)
+    }
+}

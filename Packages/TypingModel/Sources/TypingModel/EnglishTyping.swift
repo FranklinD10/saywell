@@ -95,5 +95,20 @@ public final class EnglishTyping: @unchecked Sendable {
         Array(model.nextWords(after: previous.lowercased(), allowing: { _ in true }).prefix(limit)).map(spelled)
     }
 
+    /// How much the words on both sides speak for a word, in nats. 0 when they say nothing, or
+    /// when the model doesn't know the word.
+    public func support(for word: String, after previous: String?, before next: String?) -> Double {
+        let word = word.lowercased()
+        guard let index = model.index(of: word) else { return 0 }
+        var total = 0.0
+        if let previous, let cost = model.cost(of: word, after: previous.lowercased()) {
+            total += 0.92 + model.unigramCost(index) - cost
+        }
+        if let next = next?.lowercased(), let following = model.index(of: next), let cost = model.cost(of: next, after: word) {
+            total += 0.92 + model.unigramCost(following) - cost
+        }
+        return total
+    }
+
     private func spelled(_ word: String) -> String { spellings[word] ?? word }
 }
