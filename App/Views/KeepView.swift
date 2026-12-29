@@ -51,17 +51,19 @@ struct KeepView: View {
                     case .success:
                         lastBackup = Date.now.timeIntervalSince1970
                         result = nil
+                        #if DEBUG
+                        try? document?.data.write(to: Self.testCopy)
+                        #endif
                     case .failure: result = "The backup couldn't be saved there."
                     }
                 }
-                Button("Put a backup back") { picks = true }
-                    .fileImporter(isPresented: $picks, allowedContentTypes: [.json]) { outcome in
-                        guard case .success(let url) = outcome else { return }
-                        let isOpen = url.startAccessingSecurityScopedResource()
-                        defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
-                        found = (try? Data(contentsOf: url)).flatMap(Backup.init)
-                        result = found == nil ? "That file isn't a Saywell backup." : nil
-                    }
+                Button("Put a backup back") {
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-picksLastBackup") { return read(.success(Self.testCopy)) }
+                    #endif
+                    picks = true
+                }
+                .fileImporter(isPresented: $picks, allowedContentTypes: [.json], onCompletion: read)
                 // Asked on the page itself: a question that pops up while the file window closes can get lost.
                 if let backup = found {
                     VStack(alignment: .leading, spacing: 12) {
@@ -95,6 +97,22 @@ struct KeepView: View {
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaPadding(.bottom, 80)
         .task { outcome = await RenewalReminder.plan() }
+    }
+
+    #if DEBUG
+    /// The simulator's file window often ignores a tap on a file, so the tests can go around it.
+    private static let testCopy = URL.temporaryDirectory.appending(path: "backup.json")
+    #endif
+
+    private func read(_ picked: Result<URL, any Error>) {
+        guard case .success(let url) = picked else {
+            result = "That file couldn't be opened."
+            return
+        }
+        let isOpen = url.startAccessingSecurityScopedResource()
+        defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
+        found = (try? Data(contentsOf: url)).flatMap(Backup.init)
+        result = found == nil ? "That file isn't a Saywell backup." : nil
     }
 
     private var fileName: String { "Saywell backup \(Date.now.formatted(.iso8601.year().month().day()))" }

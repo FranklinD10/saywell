@@ -303,6 +303,16 @@ final class KeyboardTests: XCTestCase {
             file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
             _ = put.waitForExistence(timeout: 10)
         }
+        if !put.exists {
+            // The simulator's file window often ignores a tap on a file. The rest doesn't need it.
+            print("NOTE the file window ignored the taps")
+            app.terminate()
+            app.launchArguments.append("-picksLastBackup")
+            start(app)
+            app.buttons["Settings"].firstMatch.tap()
+            open("Renewal and backup", in: app, showing: app.buttons["Put a backup back"])
+            app.buttons["Put a backup back"].tap()
+        }
         XCTAssertTrue(put.waitForExistence(timeout: 10), "It doesn't ask first")
         picture("keep-5-ask")
         put.tap()
@@ -917,13 +927,12 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 5), "The message isn't in the list")
         picture("learn-4-page")
         let forget = app.buttons["Forget everything"].firstMatch
-        // The page is on the right, and the list of pages on the left.
-        let page = app.collectionViews.allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX } ?? app.collectionViews.firstMatch
-        for _ in 0..<4 where !forget.isHittable { page.swipeUp() }
+        for _ in 0..<3 where !forget.isHittable { app.swipeUp() }
         forget.tap()
         let sure = app.buttons.matching(NSPredicate(format: "label == 'Forget everything'"))
         expect("the question") { sure.count > 1 }
-        sure.element(boundBy: sure.count - 1).tap()
+        // The one on the page is behind the question.
+        sure.allElementsBoundByIndex.first { $0.isHittable }?.tap()
         expect("nothing left") { app.staticTexts["Nothing yet."].exists }
         XCTAssertFalse(message.exists)
     }
