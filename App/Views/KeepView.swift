@@ -62,6 +62,22 @@ struct KeepView: View {
                         found = (try? Data(contentsOf: url)).flatMap(Backup.init)
                         result = found == nil ? "That file isn't a Saywell backup." : nil
                     }
+                // Asked on the page itself: a question that pops up while the file window closes can get lost.
+                if let backup = found {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Put this backup back? It is from \(SigningEnd.long(backup.madeAt)). What you added since stays. If you changed something since, the one in the backup takes its place.")
+                            .foregroundStyle(Theme.text)
+                        HStack(spacing: 12) {
+                            Button("Put it back") {
+                                found = nil
+                                Task { result = await model.putBack(backup) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Button("Cancel") { found = nil }.buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
                 if let result { Text(result).foregroundStyle(Theme.secondary).accessibilityIdentifier("backupResult") }
                 if lastBackup > 0 {
                     Text("Last saved: \(SigningEnd.long(Date(timeIntervalSince1970: lastBackup)))").foregroundStyle(Theme.secondary)
@@ -79,14 +95,6 @@ struct KeepView: View {
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaPadding(.bottom, 80)
         .task { outcome = await RenewalReminder.plan() }
-        .confirmationDialog(
-            "Put this backup back?", isPresented: Binding(get: { found != nil }, set: { if !$0 { found = nil } }), titleVisibility: .visible,
-            presenting: found
-        ) { backup in
-            Button("Put it back") { Task { result = await model.putBack(backup) } }
-        } message: { backup in
-            Text("It is from \(SigningEnd.long(backup.madeAt)). What you added since stays. If you changed something since, the one in the backup takes its place.")
-        }
     }
 
     private var fileName: String { "Saywell backup \(Date.now.formatted(.iso8601.year().month().day()))" }
