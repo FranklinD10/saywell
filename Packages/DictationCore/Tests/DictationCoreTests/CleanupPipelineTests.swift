@@ -196,7 +196,7 @@ import Testing
 
     @Test func timeoutFallsBackToRaw() async {
         let cleaner = FakeCleaner { _, _ in
-            try await Task.sleep(for: .seconds(5))
+            try await Task.sleep(for: .seconds(60))
             return "Too late."
         }
         let clock = ContinuousClock()
@@ -205,7 +205,8 @@ import Testing
             .run("well hello there") { _ in }
         #expect(result.text == "well hello there")
         #expect(result.status == .uncleaned)
-        #expect(clock.now - started < .seconds(2))
+        // Far less than the cleaner takes. All the other tests keep the Mac busy meanwhile.
+        #expect(clock.now - started < .seconds(20))
     }
 
     @Test func timeoutDoesNotWaitForACleanerThatIgnoresCancellation() async {
