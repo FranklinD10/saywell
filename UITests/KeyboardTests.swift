@@ -862,7 +862,11 @@ final class KeyboardTests: XCTestCase {
         for letter in "tonic sorry" { press(letter == " " ? "space" : String(letter), in: app) }
         expect("the new word") { (box.value as? String ?? "").lowercased().hasSuffix("tonic sorry") }
         app.buttons["dictateMic"].tap()
-        expect("a second dictation") { (box.value as? String ?? "").contains("tonight") }
+        // Between the same words it comes out right at once.
+        expect("the word right the second time") {
+            let text = (box.value as? String ?? "").lowercased()
+            return text.components(separatedBy: "tonic").count == 3 && !text.contains("tonight")
+        }
         app.buttons["dictateMic"].press(forDuration: 1.2)
         let learned = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Learned 1'")).firstMatch
         XCTAssertTrue(learned.waitForExistence(timeout: 5), "The correction wasn't learned")
@@ -913,7 +917,9 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 5), "The message isn't in the list")
         picture("learn-4-page")
         let forget = app.buttons["Forget everything"].firstMatch
-        for _ in 0..<3 where !forget.isHittable { app.swipeUp() }
+        // The page is on the right, and the list of pages on the left.
+        let page = app.collectionViews.allElementsBoundByIndex.max { $0.frame.minX < $1.frame.minX } ?? app.collectionViews.firstMatch
+        for _ in 0..<4 where !forget.isHittable { page.swipeUp() }
         forget.tap()
         let sure = app.buttons.matching(NSPredicate(format: "label == 'Forget everything'"))
         expect("the question") { sure.count > 1 }
