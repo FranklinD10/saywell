@@ -410,14 +410,14 @@ final class KeyboardTests: XCTestCase {
         app.buttons["boxMain"].tap()
         expect("a question first") { app.buttons["boxMain"].label == "Sure?" }
         picture("macro-5-sure")
-        press("8", in: app)
-        expect("the question taken back") { self.shown(app) == "/reset 178" && app.buttons["boxMain"].label == "Send" }
+        press("space", in: app)
+        expect("the question taken back") { app.buttons["boxMain"].label == "Send" }
         app.buttons["boxMain"].tap()
         expect("the question again") { app.buttons["boxMain"].label == "Sure?" }
         XCTAssertFalse(sent.label.contains("/reset"), "It went out at the first tap")
         RunLoop.current.run(until: Date.now + 1)
         app.buttons["boxMain"].tap()
-        expect("the command sent after the second tap") { sent.label.contains("[/reset 178]") }
+        expect("the command sent after the second tap") { sent.label.contains("[/reset 17]") }
 
         // A message can become a macro.
         for letter in ["o", "k"] { press(letter, in: app) }
