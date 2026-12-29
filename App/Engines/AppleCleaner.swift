@@ -6,9 +6,9 @@ import Synchronization
 /// Cleanup with the model built into iOS. On-device only: this never uses Private Cloud Compute.
 final class AppleCleaner: Cleaner {
     let name = "apple"
-    private let note: String?
+    private let notes: AskNotes
 
-    init(note: String? = nil) { self.note = note }
+    init(notes: AskNotes = AskNotes()) { self.notes = notes }
 
     /// Set to change what people wrote without judging it. The usual setting refuses ordinary
     /// chat from games, such as talk of a robbery or a fight.
@@ -20,7 +20,7 @@ final class AppleCleaner: Cleaner {
     func clean(_ raw: String, onPartial: @escaping @Sendable (String) -> Void) async throws -> String {
         guard Self.isAvailable else { throw CleanerError.unavailable }
         return try await AppleAI.answer(
-            to: CleanupPrompt.user(raw, note: note), instructions: Self.instructions,
+            to: CleanupPrompt.user(raw, note: notes.note, before: notes.before(raw, forGemini: false)), instructions: Self.instructions,
             maxTokens: TokenBudget.maxOutputTokens(for: raw), onPartial: onPartial)
     }
 }

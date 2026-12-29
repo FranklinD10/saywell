@@ -133,7 +133,8 @@ public struct MessageMemory: Codable, Sendable, Equatable {
             let score = same / all * (one.message.isUnchanged == false ? 1.2 : 1)
             if score >= 0.25 { found.append((one.message, score)) }
         }
-        return found.sorted { $0.score > $1.score }.prefix(most).map(\.message)
+        // One with something added by hand would teach the AI to add things too.
+        return Array(found.sorted { $0.score > $1.score }.lazy.map(\.message).filter(\.canRepeat).prefix(most))
     }
 
     /// Tells an AI how this person writes, ahead of the text it is given. nil when there is nothing to tell.

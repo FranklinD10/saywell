@@ -45,9 +45,9 @@ enum Brain: String, CaseIterable {
 
     /// Gemini, ready to be asked. nil unless the user turned it on and there is a key. `note` goes
     /// with the text: see `VoiceMemory.note`.
-    static func geminiClient(note: String? = nil) -> GeminiClient? {
+    static func geminiClient(notes: AskNotes = AskNotes()) -> GeminiClient? {
         guard choice == .gemini, let key = GeminiKey.read() else { return nil }
-        return GeminiClient(key: key, model: geminiModel, note: note)
+        return GeminiClient(key: key, model: geminiModel, notes: notes)
     }
 
     static func message(for error: any Error) -> String {
@@ -98,7 +98,7 @@ final class GeminiClient: Cleaner {
     let name = "gemini"
     private let key: String
     private let model: String
-    private let note: String?
+    private let notes: AskNotes
 
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -107,10 +107,10 @@ final class GeminiClient: Cleaner {
         return URLSession(configuration: configuration)
     }()
 
-    init(key: String, model: String, note: String? = nil) {
+    init(key: String, model: String, notes: AskNotes = AskNotes()) {
         self.key = key
         self.model = model
-        self.note = note
+        self.notes = notes
     }
 
     /// Opens the line to Google while the speaker is still talking. Sends nothing they said.
@@ -120,11 +120,11 @@ final class GeminiClient: Cleaner {
     }
 
     func clean(_ raw: String, onPartial: @escaping @Sendable (String) -> Void) async throws -> String {
-        try await ask(CleanupPrompt.instructionsWithExamples(for: .message), CleanupPrompt.user(raw, note: note))
+        try await ask(CleanupPrompt.instructionsWithExamples(for: .message), CleanupPrompt.user(raw, note: notes.note, before: notes.before(raw, forGemini: true)))
     }
 
     func rewrite(_ text: String, style: Rewrite.Style) async throws -> String {
-        try await ask(Rewrite.instructions(for: style), Rewrite.user(text, note: note))
+        try await ask(Rewrite.instructions(for: style), Rewrite.user(text, note: notes.note, before: notes.before(text, forGemini: true)))
     }
 
     private func ask(_ instructions: String, _ text: String) async throws -> String {

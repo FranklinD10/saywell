@@ -105,7 +105,7 @@ struct ChecksView: View {
             Check(
                 id: "In the keyboard", isFine: !SpeechEngine.current.readsAfterwards || secondReading.map { $0.hasPrefix("Works") } ?? true,
                 detail: SpeechEngine.current.readsAfterwards ? secondReading ?? "Not used yet" : "The same engine"),
-            Check(id: "Words learned", isFine: true, detail: DictateLink.place.readVoice().learned.count.formatted()),
+            Check(id: "Words learned", isFine: true, detail: "\(DictateLink.place.readVoice().learned.count), from \(DictateLink.place.readMessages().count) messages"),
             Check(id: "Apple's AI", isFine: apple.isFine, detail: apple.detail),
             Check(
                 id: "Gemini", isFine: !usesGemini || hasKey,

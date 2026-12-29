@@ -4,6 +4,7 @@ import SwiftUI
 /// A screen that opens from Settings.
 enum SettingsPage: Hashable {
     case voice
+    case learned
     case dictionary
     case tones
     case macros
@@ -23,6 +24,7 @@ struct SettingsPageView: View {
     var body: some View {
         switch page {
         case .voice: VoiceView(model: model)
+        case .learned: LearnedView()
         case .dictionary: DictionaryView(model: model)
         case .tones: TonesView()
         case .macros: MacrosView()
@@ -62,8 +64,9 @@ struct SettingsView: View {
 
             Section {
                 pageLink(.voice) { settingRow("waveform", "Voice training", value: voiceValue) }
+                pageLink(.learned) { settingRow("brain", "What Saywell learned", value: MessageShelf.isOn ? "From your messages" : "Off") }
             } footer: {
-                Text("Read some lines and Saywell learns your accent. It also learns from the words you correct.")
+                Text("Read some lines and Saywell learns your accent. It keeps learning from every message you send.")
             }
 
             Section {

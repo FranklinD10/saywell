@@ -28,7 +28,7 @@ enum OnlineSpeech {
     @concurrent static func transcribe(_ samples: [Int16]) async throws -> String {
         guard let key = GeminiKey.read() else { throw Gemini.Problem.badKey }
         let sound = WaveFile.data(samples: samples, sampleRate: 16_000)
-        let words = DictateLink.place.readDictionary()?.entries.map(\.term) ?? []
+        let words = await MessageShelf.shared.names()
         do {
             return try await send(Gemini.hearing(key: key, sound: sound, words: words))
         } catch Gemini.Problem.server(400) {

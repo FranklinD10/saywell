@@ -3,7 +3,7 @@ import Foundation
 
 /// Gathers what goes into a backup, and puts it back.
 extension AppModel {
-    private static let switches = ["alwaysOneLine", "writesFirstInGames", "writesFirstElsewhere", "recordsFromApp"]
+    private static let switches = ["alwaysOneLine", "writesFirstInGames", "writesFirstElsewhere", "recordsFromApp", "learnsFromSent"]
 
     func makeBackup() -> Backup {
         let (macros, tones, taken) = (MacroShelf.read(), ToneShelf.read(), DictateLink.place.readTaken())
@@ -13,7 +13,7 @@ extension AppModel {
         for key in Self.switches { switches[key] = DictateLink.defaults.object(forKey: key) as? Bool }
         return Backup(
             madeAt: .now, macros: macros.macros, tones: tones, words: dictionary.entries, voice: DictateLink.place.readVoice(),
-            switches: switches, engine: SpeechEngine.current.id, came: came)
+            messages: DictateLink.place.readMessages(), switches: switches, engine: SpeechEngine.current.id, came: came)
     }
 
     /// Says what came back.
@@ -31,10 +31,13 @@ extension AppModel {
         }
         let wordCount = dictionary.putBack(backup, brings: !taken.words.isEmpty)
         let learnedCount = await voice.putBack(backup)
+        var messages = DictateLink.place.readMessages()
+        let messageCount = backup.messages.map { messages.takeOver($0) } ?? 0
+        if messageCount > 0 { try? DictateLink.place.writeMessages(messages) }
         for key in Self.switches { if let isOn = backup.switches[key] { DictateLink.defaults.set(isOn, forKey: key) } }
         restores += 1
         func count(_ number: Int, _ one: String) -> String? { number == 0 ? nil : "\(number) \(one)\(number == 1 ? "" : "s")" }
-        let parts = [count(macroCount, "macro"), count(toneCount, "tone"), count(wordCount, "word"), count(learnedCount, "learned word")].compactMap { $0 }
+        let parts = [count(macroCount, "macro"), count(toneCount, "tone"), count(wordCount, "word"), count(learnedCount, "learned word"), count(messageCount, "message")].compactMap { $0 }
         return parts.isEmpty ? "Everything in it was here already." : "Back again: \(parts.joined(separator: ", ")), and your settings."
     }
 }

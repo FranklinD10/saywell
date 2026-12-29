@@ -205,6 +205,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
             let (inputs, inputContinuation) = AsyncStream<AnalyzerInput>.makeStream()
             run.inputContinuation = inputContinuation
             try await analyzer.start(inputSequence: inputs)
+            if case .accent = SpeechEngine.current { Task { await analyzer.listenForNames() } }
 
             let (events, eventContinuation) = AsyncThrowingStream<TranscriptEvent, Error>.makeStream()
             run.resultsTask = Task {
@@ -304,6 +305,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
         // With nothing in it the engine would wait for ever.
         guard file.length > 0 else { return "" }
         let analyzer = SpeechAnalyzer(modules: [listener.module])
+        if listener.module is DictationTranscriber { await analyzer.listenForNames() }
         let collecting = Task {
             let transcript = Mutex(LiveTranscript())
             try await listener.listen { text, isFinal in transcript.withLock { _ = $0.apply(text, isFinal: isFinal) } }

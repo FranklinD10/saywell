@@ -70,7 +70,7 @@ struct KeepView: View {
             } header: {
                 Text("Backup")
             } footer: {
-                Text("Your macros, tones, dictionary, settings and what Saywell learned about your voice. No recordings, history, copied texts or Gemini key. Keep the file in iCloud Drive or on your computer, not only on this iPad.")
+                Text("Your macros, tones, dictionary, settings and what Saywell learned, with the messages it learned from. No recordings, copied texts or Gemini key. Keep the file in iCloud Drive or on your computer, not only on this iPad.")
             }
         }
         .scrollContentBackground(.hidden)

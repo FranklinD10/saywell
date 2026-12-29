@@ -221,7 +221,7 @@ struct VoiceView: View {
         } header: {
             Text("What it learned")
         } footer: {
-            Text("On the left what comes out, on the right what you say. Saywell looks at the words around it before it changes one. This list also grows when you correct a word right after dictating it.")
+            Text("On the left what comes out, on the right what you say. Saywell looks at the words around it before it changes one. This list also grows when you correct a word before you send the message.")
         }
     }
 

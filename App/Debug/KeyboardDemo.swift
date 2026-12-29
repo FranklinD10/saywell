@@ -28,6 +28,9 @@
             Brain.setWritesFirst(ProcessInfo.processInfo.arguments.contains("-writesFirst"), inGame: false)
             // Every test starts without a message, a macro or a copied text of the one before.
             try? DictateLink.place.writeUnsent(.init(box: BoxText(), gone: nil, at: .distantPast))
+            try? DictateLink.place.writeMessages(MessageMemory())
+            try? DictateLink.place.writeVoice(VoiceMemory(), .keyboard)
+            MessageShelf.isOn = true
             var clips = Clips()
             if ProcessInfo.processInfo.arguments.contains("-copied") {
                 clips.add("Please do these:\n1. /mute 12 30 spam\n2. /mute 45 60 insults\n`/reset 7`", at: .now)

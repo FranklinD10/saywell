@@ -73,6 +73,7 @@ final class LiveSpeech {
                 await analyzer.cancelAndFinishNow()
                 return
             }
+            if listener.module is DictationTranscriber { Task { await analyzer.listenForNames() } }
             self.analyzer = analyzer
             self.analyzerFormat = format
             self.continuation = continuation

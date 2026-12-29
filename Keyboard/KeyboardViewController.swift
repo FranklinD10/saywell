@@ -324,6 +324,10 @@ final class KeyboardViewController: UIInputViewController {
         placeGlobe()
         nameReturn()
         ownTones = ToneShelf.read()
+        Task { [weak self] in
+            let known = await MessageShelf.shared.read()
+            self?.learned = known
+        }
         // Tells the app's setup screens that the keyboard is on screen with Full Access.
         try? link?.keyboardSeen(at: .now)
         if mode == .opening { mode = .idle }
@@ -834,12 +838,12 @@ final class KeyboardViewController: UIInputViewController {
         mode = .cleaning
         cleaning = Task {
             await tidyAndType(
-                heard, early: early, said: command == nil ? nil : all.text, order: command?.order, id: id, recordedHereAt: recordedHereAt)
+                heard, original: understood.original, early: early, said: command == nil ? nil : all.text, order: command?.order, id: id, recordedHereAt: recordedHereAt)
         }
     }
 
     private func understand(_ raw: String) -> Understood {
-        Understood(raw, voice: DictateLink.place.readVoice(), sense: typing.sense, own: ownTones)
+        Understood(raw, voice: DictateLink.place.readVoice(), sense: typing.sense, own: ownTones, language: learned.language)
     }
 
     // MARK: Working ahead
@@ -884,8 +888,10 @@ final class KeyboardViewController: UIInputViewController {
             guard let self else { return }
             let quick = await self.quicklyTidied(heard.text).text
             guard !Task.isCancelled else { return }
+            // It will come out the way it was sent before.
+            guard self.learned.messages.known(for: understood.original, tone: picked.key) == nil else { return }
             if let style = picked.style {
-                _ = await Rewriter.rewrite(quick, style: style, isTone: true, doubts: heard.doubts)
+                _ = await Rewriter.rewrite(quick, style: style, isTone: true, notes: self.notes(heard.doubts, for: picked))
             } else if !heard.doubts.isEmpty || !QuickTidy.isEnough(quick.last.map { ".?!".contains($0) } == true ? quick : quick + ".") {
                 _ = await self.tidied(heard.text, doubts: heard.doubts, isAhead: true)
             }
@@ -941,14 +947,56 @@ final class KeyboardViewController: UIInputViewController {
         updateTyping()
     }
 
-    /// Remembers which words of the last dictation were put right by hand.
-    private func learnFromCorrections() {
-        guard let done = watch else { return }
+    // MARK: Learning
+
+    /// What was learned from the messages that were sent.
+    private var learned = MessageShelf.Known() {
+        didSet { typing.own = learned.language }
+    }
+
+    /// Where the message being written came from.
+    private struct Origin {
+        var heard: String?
+        var wrote: String?
+        var tone = Tone.clean.key
+        /// Pasted, or a macro: somebody else's words, or saved ones.
+        var isForeign = false
+    }
+
+    private var origin = Origin()
+
+    private func notes(_ doubts: [VoiceMemory.Doubt], for picked: Tone) -> AskNotes {
+        AskNotes(doubts: doubts, known: learned, tone: picked.key)
+    }
+
+    /// Notes what a dictation looked like before anybody changed it, to compare it with what is sent.
+    private func startLearning(from words: Draft, typed: String) {
+        origin.heard = words.heard
+        origin.wrote = typed
+        origin.tone = words.tone.key
+    }
+
+    /// Learns how this person writes from a message they sent.
+    private func learn(sent text: String) {
+        guard !origin.isForeign, MessageShelf.isOn else { return }
+        let message = SentMessage(heard: origin.heard, wrote: origin.wrote, sent: text, tone: origin.tone)
+        Task { [weak self] in
+            if let known = await MessageShelf.shared.learn(message) { self?.learned = known }
+        }
+    }
+
+    /// Remembers which words of the last dictation were put right by hand, and says which one was new.
+    @discardableResult
+    private func learnFromCorrections() -> Mishearing? {
+        guard let done = watch else { return nil }
         watch = nil
+        guard MessageShelf.isOn else { return nil }
         let place = DictateLink.place
         var mine = place.readVoice(.keyboard)
+        let before = mine
         let didLearn = done.teach(&mine, known: place.readVoice(.app).mishearings, isWord: typing.sense.isWord)
         if didLearn { try? place.writeVoice(mine, .keyboard) }
+        return mine.learned.first { one in !before.learned.contains { $0.id == one.id && $0.times >= one.times } }
     }
 
     /// Notes how the last dictation looks in its box now.
@@ -958,7 +1006,10 @@ final class KeyboardViewController: UIInputViewController {
         let box = String((proxy.documentContextBeforeInput ?? "").suffix(1500)) + (proxy.selectedText ?? "")
             + (proxy.documentContextAfterInput ?? "").prefix(1500)
         watch?.look(at: box)
-        if watch?.isOver == true { learnFromCorrections() }
+        if let done = watch, done.isOver {
+            if done.wasSent, let sent = done.latest { learn(sent: sent) }
+            learnFromCorrections()
+        }
     }
 
     /// Takes the stutters and filler sounds out by rule, which takes no time.
@@ -969,13 +1020,16 @@ final class KeyboardViewController: UIInputViewController {
     private func tidied(
         _ raw: String, doubts: [VoiceMemory.Doubt] = [], isAhead: Bool = false
     ) async -> (result: CleanupResult, by: String?) {
-        let note = VoiceMemory.note(for: doubts)
-        let apple: (any Cleaner)? = ready.hasApple ? AppleCleaner(note: note) : nil
+        let notes = notes(doubts, for: .clean)
+        let apple: (any Cleaner)? = ready.hasApple ? AppleCleaner(notes: notes) : nil
         var gemini: (any Cleaner)?
-        if ready.hasGemini { gemini = await Task.detached { Brain.geminiClient(note: note) }.value }
+        if ready.hasGemini { gemini = await Task.detached { Brain.geminiClient(notes: notes) }.value }
         let model = gemini ?? apple
+        // A small model can take something over from the messages it is shown. That is refused, and it
+        // gets a second try without them.
+        let plain = notes.known.messages.messages.isEmpty ? nil : AppleCleaner(notes: AskNotes(doubts: doubts))
         let result = await CleanupPipeline(
-            cleaner: model, fallback: gemini == nil ? nil : apple, chunkTimeout: .seconds(8),
+            cleaner: model, fallback: gemini == nil ? (apple == nil ? nil : plain) : apple, chunkTimeout: .seconds(8),
             totalTimeout: { .seconds(4 + 4 * $0) }, guardLevel: .strict, doubts: doubts
         ).run(raw) { [weak self] partial in
             if isAhead { return }
@@ -991,7 +1045,7 @@ final class KeyboardViewController: UIInputViewController {
     /// needs no AI at all. `early` is what it was asked ahead of time: the same words, but for the
     /// full stops.
     private func tidyAndType(
-        _ heard: VoiceMemory.Corrected, early: VoiceMemory.Corrected?, said: String?, order: SpokenCommand.Order?, id: UUID,
+        _ heard: VoiceMemory.Corrected, original: String, early: VoiceMemory.Corrected?, said: String?, order: SpokenCommand.Order?, id: UUID,
         recordedHereAt: Date?
     ) async {
         let started = Date.now
@@ -1014,20 +1068,28 @@ final class KeyboardViewController: UIInputViewController {
         if case .tone = order, picked.style != nil, !canRewrite {
             note = "\(picked.title) needs Apple Intelligence or a Gemini key."
         }
-        if let style = picked.style, asksAI, !changesAll {
+        // Said and sent before, word for word: it comes out the way it was sent then.
+        let known = isExact || isField || changesAll || (picked.style != nil && !canRewrite)
+            ? nil : learned.messages.known(for: original, tone: picked.key)
+        if let known {
+            if picked.style == nil { (result.text, cleaner) = (known, "before") } else { rewritten = known }
+        } else if let style = picked.style, asksAI, !changesAll {
             step = picked
             show(words: result.text)
             render()
             var asked = result.text
             if let early { asked = await quicklyTidied(early.text).text }
-            switch await Rewriter.rewrite(asked, style: style, isTone: true, doubts: early?.doubts ?? doubts) {
+            switch await Rewriter.rewrite(asked, style: style, isTone: true, notes: notes(early?.doubts ?? doubts, for: picked)) {
             case .done(let answer, let remark):
                 rewritten = answer
                 note = remark
             case .failed(let why):
                 note = "\(why) These are your own words."
             }
-        } else if !isExact, !isField, !(changesAll && picked.style != nil), !doubts.isEmpty || !QuickTidy.isEnough(result.text) {
+        } else if !isExact, !isField, !(changesAll && picked.style != nil),
+            !doubts.isEmpty || !QuickTidy.isEnough(result.text) || (ready.hasGemini && TextStats.words(raw).count > 3)
+        {
+            // Gemini also finds the misheard words that no rule sees, so it reads the short messages too.
             (result, cleaner) = await tidied(early?.text ?? raw, doubts: early?.doubts ?? doubts)
         }
         // The AI said nothing, so the likely words are taken, as they were heard in the end.
@@ -1054,7 +1116,7 @@ final class KeyboardViewController: UIInputViewController {
         stoppedAt = nil
         let swapped = heard.swapped + (asksAI ? [] : heard.likely)
             + settled.map { Mishearing(heard: $0.heard, meant: $0.meant, isCertain: false) }
-        var ready = Draft(raw: raw, said: said, clean: result.text, isTidied: isTidied, swapped: swapped, tone: picked, text: text)
+        var ready = Draft(raw: raw, said: said, clean: result.text, isTidied: isTidied, swapped: swapped, tone: picked, text: text, heard: original)
         if rewritten != nil { ready.made[picked.key] = text }
         let outcome = LinkResult(dictationID: id, run: result, cleanerName: cleaner, seconds: seconds)
         if let recordedHereAt {
@@ -1170,6 +1232,8 @@ final class KeyboardViewController: UIInputViewController {
         if box.isEmpty { used = nil }
         if hadText, box.isEmpty { emptiedAt = .now }
         for answer in box.takeAnswers() { remember(answer) }
+        // A new message.
+        if !hadText, !box.isEmpty { origin = Origin() }
         showBox()
     }
 
@@ -1215,7 +1279,10 @@ final class KeyboardViewController: UIInputViewController {
         if writesHere, let blank = box.selectedBlank, blank.wantsNumber, let digits = SpokenNumber.digits(in: words.text, for: blank.name) {
             words.text = digits
         }
+        let isAlone = !writesHere || box.isEmpty
         let typed = type(words.text)
+        if !writesHere { origin = Origin() }
+        if isAlone { startLearning(from: words, typed: typed) } else { (origin.heard, origin.wrote) = (nil, nil) }
         last = (words, TypedText(typed))
         setSwap(typed: typed, for: words)
         watch = CorrectionWatch(typed: typed, heard: words.raw, swapped: words.swapped)
@@ -1226,6 +1293,7 @@ final class KeyboardViewController: UIInputViewController {
         let text = needsOneLine ? OneLine.flatten(words.text) : words.text
         changeBox { $0.replaceAll(with: text) }
         returnRests = .now + 0.6
+        startLearning(from: words, typed: text)
         last = (words, TypedText(text))
         setSwap(typed: text, for: words)
         watch = CorrectionWatch(typed: text, heard: words.raw, swapped: words.swapped)
@@ -1278,9 +1346,10 @@ final class KeyboardViewController: UIInputViewController {
     private func deliver(sends: Bool) {
         guard box.text.contains(where: { !$0.isWhitespace }), !sends || isSure() else { return }
         followCorrections()
-        learnFromCorrections()
+        let correction = learnFromCorrections()
         let whole = box
         let text = box.takeMessage(byLine: needsOneLine)
+        learn(sent: text)
         gone = box.isEmpty ? whole : BoxText(text)
         forgetTyped()
         mode = .idle
@@ -1290,6 +1359,7 @@ final class KeyboardViewController: UIInputViewController {
         lookAtTheApp()
         updateTyping()
         if !box.isEmpty { flash(box.waiting > 1 ? "The next command is ready. \(box.waiting) to go." : "The last command is ready.") }
+        if box.isEmpty, let correction { flash("Learned “\(correction.meant)” for “\(correction.heard)”.", for: 2.5) }
         // A second tap must not land on what is there now.
         isSending = true
         Task { [weak self] in
@@ -1328,7 +1398,9 @@ final class KeyboardViewController: UIInputViewController {
             useOriginal()
         } else if canBringBack, let text = gone {
             gone = nil
+            let before = origin
             changeBox { $0 = text }
+            origin = before
             mode = .idle
             updateTyping()
         }
@@ -1472,6 +1544,7 @@ final class KeyboardViewController: UIInputViewController {
         forgetTyped()
         if !writesHere { isUntouched = false }
         textDocumentProxy.insertText(text)
+        origin.isForeign = true
         updateTyping()
     }
 
@@ -1486,6 +1559,7 @@ final class KeyboardViewController: UIInputViewController {
         forgetTyped()
         if !box.isEmpty, !box.isCommand { gone = box }
         changeBox { $0.lineUp(commands) }
+        origin.isForeign = true
         updateTyping()
         if box.waiting > 1 { flash("\(box.waiting) commands. Send does one at a time.") }
     }
@@ -1550,6 +1624,7 @@ final class KeyboardViewController: UIInputViewController {
         if writesHere {
             if BoxText(text).isCommand, !box.isEmpty { gone = box }
             changeBox { $0.put(macro) }
+            origin.isForeign = true
             used = macro
             showKeysForBlank()
         } else {
@@ -1844,7 +1919,7 @@ final class KeyboardViewController: UIInputViewController {
         } else if let known = words.made[picked.key] {
             change(to: known, in: picked)
         } else if let style = picked.style {
-            runRewrite(words.clean, style: style, isTone: true) { [weak self] result in self?.change(to: result, in: picked) }
+            runRewrite(words.clean, style: style, isTone: true, notes: notes([], for: picked)) { [weak self] result in self?.change(to: result, in: picked) }
         } else if words.isTidied {
             change(to: words.clean, in: picked)
         } else {
@@ -1873,6 +1948,8 @@ final class KeyboardViewController: UIInputViewController {
         words.text = text
         words.tone = picked
         if picked.style != nil { words.made[picked.key] = text }
+        // Alone in the box, it is still that dictation, in another tone.
+        if !writesHere || box.text == typed { startLearning(from: words, typed: typed) }
         watch = CorrectionWatch(typed: typed, heard: words.raw, swapped: words.swapped)
         last = (words, TypedText(typed))
         setSwap(typed: typed, for: words)
@@ -2100,9 +2177,9 @@ final class KeyboardViewController: UIInputViewController {
     /// Runs a rewrite with the user's AI and hands the result to `apply`, which types it if the
     /// text it was made from is still there.
     private func runRewrite(
-        _ text: String, style: Rewrite.Style, isTone: Bool, apply: @escaping @MainActor (String) -> Void
+        _ text: String, style: Rewrite.Style, isTone: Bool, notes: AskNotes = AskNotes(), apply: @escaping @MainActor (String) -> Void
     ) {
-        run({ await Rewriter.rewrite(text, style: style, isTone: isTone) }, apply: apply)
+        run({ await Rewriter.rewrite(text, style: style, isTone: isTone, notes: notes) }, apply: apply)
     }
 
     private func run(
@@ -2485,7 +2562,7 @@ final class KeyboardViewController: UIInputViewController {
             "Mic \(ready.canRecord ? "ok" : "off")",
             "AI \(ready.hasGemini ? "Gemini" : (ready.hasApple ? "Apple" : "off"))",
             "Speech \(SpeechEngine.current.title)",
-            "Learned \(DictateLink.place.readVoice().learned.count)",
+            "Learned \(DictateLink.place.readVoice().learned.count) words, \(learned.messages.count) messages",
             "Folder \(link == nil ? "missing" : "ok")",
             "Box \(isGame ? "game" : (app.documentContextBeforeInput == nil ? "unreadable" : "ok"))",
             MemoryLog.summary,

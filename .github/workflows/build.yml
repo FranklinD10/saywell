@@ -73,7 +73,7 @@ jobs:
           - part: pages
             tests: testSetupAndSettings testRenewalAndBackup testEveryPage --dark testEveryPage
           - part: voice
-            tests: testVoiceTraining testLearningFromACorrection --dark testVoiceTraining
+            tests: testVoiceTraining testLearningFromACorrection testLearningFromWhatIsSent --dark testVoiceTraining
     steps:
       - uses: actions/checkout@v7
       - run: brew install --quiet xcodegen && xcodegen generate

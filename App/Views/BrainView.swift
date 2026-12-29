@@ -79,7 +79,7 @@ struct BrainView: View {
                 ? "Private and free, and it works without internet."
                 : "Apple's AI is off on this iPad. Turn on Apple Intelligence in Settings, or pick Gemini. Until then the tones are hidden, and plain rules take out ums and repeats."
         case .gemini:
-            "The words you dictate are sent to Google to be tidied. On Google's free plan, Google may use what you send to improve its products. If Gemini doesn't answer, Apple's AI is used."
+            "The words you dictate are sent to Google to be tidied, with a few earlier messages like them, to show how you write. On Google's free plan, Google may use what you send to improve its products. If Gemini doesn't answer, Apple's AI is used."
         }
     }
 

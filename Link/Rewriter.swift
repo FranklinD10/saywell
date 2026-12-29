@@ -8,9 +8,9 @@ enum AppleRewriter {
     static var isAvailable: Bool { AppleCleaner.isAvailable }
 
     /// The model's answer, not yet checked.
-    static func answer(to text: String, note: String?, style: Rewrite.Style) async throws -> String {
+    static func answer(to text: String, notes: AskNotes, style: Rewrite.Style) async throws -> String {
         let instructions = Rewrite.instructions(for: style)
-        let prompt = Rewrite.user(text, note: note)
+        let prompt = Rewrite.user(text, note: notes.note, before: notes.before(text, forGemini: false))
         #if DEBUG
             if Scripted.isOn {
                 return try await AppleAI.book.answer(.init(instructions: instructions, prompt: prompt)) {
@@ -49,29 +49,28 @@ enum Rewriter {
     }
 
     /// `isTone` is true when the speaker picked a tone for a dictation: text that already reads
-    /// that way then comes back unchanged instead of counting as a failure. `doubts` are words that
-    /// may have been misheard, which the AI settles along the way.
+    /// that way then comes back unchanged instead of counting as a failure. `notes` has the words that
+    /// may have been misheard, which the AI settles along the way, and how this person writes.
     @concurrent static func rewrite(
-        _ text: String, style: Rewrite.Style, isTone: Bool, doubts: [VoiceMemory.Doubt] = []
+        _ text: String, style: Rewrite.Style, isTone: Bool, notes: AskNotes = AskNotes()
     ) async -> Outcome {
         // One or two words don't get any shorter.
         if style == .shorter, isTone, TextStats.words(text).count <= 2 { return .done(text, note: nil) }
-        let hint = VoiceMemory.note(for: doubts)
         func fit(_ answer: String) -> String? {
-            let text = VoiceMemory.settled(text, doubts: doubts, by: answer)
+            let text = VoiceMemory.settled(text, doubts: notes.doubts, by: answer)
             return isTone
                 ? Rewrite.acceptTone(original: text, rewritten: answer, style: style)
                 : Rewrite.accept(original: text, rewritten: answer, style: style)
         }
         #if DEBUG
             if Scripted.isOn {
-                guard let answer = try? await AppleRewriter.answer(to: text, note: hint, style: style), let result = fit(answer)
+                guard let answer = try? await AppleRewriter.answer(to: text, notes: notes, style: style), let result = fit(answer)
                 else { return .failed("The test's answer didn't fit.") }
                 return .done(result, note: nil)
             }
         #endif
         var note: String?
-        if let gemini = Brain.geminiClient(note: hint) {
+        if let gemini = Brain.geminiClient(notes: notes) {
             do {
                 let limit: Duration = AppleRewriter.isAvailable ? .seconds(5) : timeLimit
                 let answer = try await limited(to: limit) { try await gemini.rewrite(text, style: style) }
@@ -82,7 +81,7 @@ enum Rewriter {
             }
         }
         if !Task.isCancelled, AppleRewriter.isAvailable,
-            let answer = try? await limited(to: note == nil ? timeLimit : .seconds(5), { try await AppleRewriter.answer(to: text, note: hint, style: style) }),
+            let answer = try? await limited(to: note == nil ? timeLimit : .seconds(5), { try await AppleRewriter.answer(to: text, notes: notes, style: style) }),
             let result = fit(answer)
         {
             return .done(result, note: note.map { $0 + " Used Apple's AI instead." })

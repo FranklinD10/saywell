@@ -869,6 +869,59 @@ final class KeyboardTests: XCTestCase {
         picture("learned-1")
     }
 
+    /// A word put right before the message is sent is learned at once: next to the same words it comes
+    /// out right, and the same sentence comes out the way it was sent. The app shows it all, and forgets it.
+    func testLearningFromWhatIsSent() {
+        let app = launch(["-game", "-says", "he cold me about the report|he cold me about the car|he cold me about the report"])
+        XCTAssertTrue(app.staticTexts["gameChat"].waitForExistence(timeout: 20))
+        showSaywell(app)
+        biggest(app)
+        app.buttons["tone-clean"].tap()
+        let (mic, send) = (app.buttons["dictateMic"], app.buttons["boxMain"])
+        mic.tap()
+        expect("the words as they were heard") { self.shown(app).lowercased().contains("cold me about the report") }
+        while self.shown(app).lowercased().contains("co") { press("delete", in: app) }
+        while self.shown(app).lowercased().hasSuffix("c") { press("delete", in: app) }
+        for letter in "called me about the report" { press(letter == " " ? "space" : String(letter), in: app) }
+        expect("the word put right") { self.shown(app).lowercased().hasSuffix("called me about the report") }
+        let first = shown(app)
+        send.tap()
+        let note = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Learned “called”'")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "It doesn't say what it learned")
+        picture("learn-1-note")
+        expect("an empty box") { self.shown(app).isEmpty }
+        RunLoop.current.run(until: Date.now + 3)
+        mic.tap()
+        expect("the word right in another sentence") { self.shown(app).lowercased().contains("called me about the car") }
+        picture("learn-2-right")
+        send.tap()
+        expect("an empty box again") { self.shown(app).isEmpty }
+        RunLoop.current.run(until: Date.now + 1)
+        mic.tap()
+        expect("the message as it was sent before") { self.shown(app) == first }
+        picture("learn-3-same")
+        app.terminate()
+
+        app.launchArguments = ["-uiTestFakes"]
+        start(app)
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let learns = app.switches["Learn from what I send"]
+        open("What Saywell learned", in: app, showing: learns)
+        let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'called me about the car'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "The message isn't in the list")
+        picture("learn-4-page")
+        let forget = app.buttons["Forget everything"].firstMatch
+        for _ in 0..<3 where !forget.isHittable { app.swipeUp() }
+        forget.tap()
+        let sure = app.buttons.matching(NSPredicate(format: "label == 'Forget everything'"))
+        expect("the question") { sure.count > 1 }
+        sure.element(boundBy: sure.count - 1).tap()
+        expect("nothing left") { app.staticTexts["Nothing yet."].exists }
+        XCTAssertFalse(message.exists)
+    }
+
     /// Fetches the open speech engine and has it read a sentence, in the app and then inside the
     /// keyboard. It needs the internet and some minutes, so it only runs when it is asked for.
     func testOpenEngine() {

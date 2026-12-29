@@ -138,6 +138,8 @@ final class TypingAssistant {
     private var replacements = TextReplacements([:])
     private var names: Set<String> = []
     private var dictionaryTerms: Set<String> = []
+    /// The words of the messages this person sent.
+    var own = OwnLanguage.none
     /// Words the user kept after a correction, remembered on this phone.
     private var kept: Set<String>
     private let memory: UserDefaults?
@@ -257,7 +259,7 @@ final class TypingAssistant {
         if let contraction = Contractions.fix(word) { return (curled(contraction), []) }
         let lower = word.lowercased()
         let tail = word.dropFirst()
-        guard !protected.contains(lower), tail == tail.lowercased(), word.count >= 2,
+        guard !protected.contains(lower), !own.uses(lower), tail == tail.lowercased(), word.count >= 2,
             word.allSatisfy({ $0.isLetter })
         else { return (nil, []) }
         func shaped(_ candidate: String) -> String {
@@ -302,7 +304,10 @@ final class TypingAssistant {
             // After a space: the likeliest next words.
             guard let previous, !previous.isEmpty, let english else { return Suggestions() }
             let emoji = emojiIndex?.emoji(for: previous).first
-            return Suggestions(emoji: emoji, others: english.nextWords(after: previous, limit: emoji == nil ? 3 : 2).map {
+            // What this person mostly writes there comes first.
+            var next = own.next(after: previous, most: 2)
+            for word in english.nextWords(after: previous, limit: 3) where !next.contains(where: { $0.lowercased() == word.lowercased() }) { next.append(word) }
+            return Suggestions(emoji: emoji, others: next.prefix(emoji == nil ? 3 : 2).map {
                 smartQuotes ? $0.replacingOccurrences(of: "'", with: "’") : $0
             })
         }
@@ -330,6 +335,7 @@ final class TypingAssistant {
         let lower = word.lowercased()
         names.filter { $0.hasPrefix(lower) && $0 != lower }.sorted().prefix(2)
             .map { $0.prefix(1).uppercased() + $0.dropFirst() }.forEach(add)
+        own.completions(of: word, after: previous, most: 2).map(shaped).forEach(add)
         english?.completions(of: word, after: previous, limit: 3).map(shaped).forEach(add)
         // Apple's spell checker is slow at these, so it is only asked when nothing else is known.
         if others.isEmpty, !checker.isWord(word) { checker.guesses(for: word).map(shaped).forEach(add) }
