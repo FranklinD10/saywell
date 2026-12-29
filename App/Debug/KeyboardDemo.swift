@@ -23,6 +23,7 @@
             DictateLink.defaults.set(UUID().uuidString, forKey: "saysSince")
             DictateLink.defaults.set(ProcessInfo.processInfo.arguments.contains("-listens"), forKey: "listens")
             DictateLink.defaults.set(UserDefaults.standard.double(forKey: "thinks"), forKey: "thinks")
+            DictateLink.defaults.set(UserDefaults.standard.double(forKey: "endsIn"), forKey: "endsIn")
             Brain.setWritesFirst(!ProcessInfo.processInfo.arguments.contains("-typesAtOnce"), inGame: true)
             Brain.setWritesFirst(ProcessInfo.processInfo.arguments.contains("-writesFirst"), inGame: false)
             // Every test starts without a message, a macro or a copied text of the one before.

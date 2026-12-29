@@ -154,6 +154,15 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
     public mutating func forgetLines() { mishearings.removeAll(where: \.isCertain) }
 
     /// This memory with another one added: the app keeps one and the keyboard keeps one.
+    /// Takes over what a backup has and `known` hasn't, and says how many words that were. What is known
+    /// already keeps its own count, and what the user threw out since stays away.
+    public mutating func takeOver(_ saved: VoiceMemory, known: VoiceMemory) -> Int {
+        let new = saved.mishearings.filter { one in !known.forgotten.contains(one.id) && !known.mishearings.contains { $0.id == one.id } }
+        mishearings = Array((mishearings + new).suffix(Self.limit))
+        forgotten.formUnion(saved.forgotten.subtracting(known.mishearings.map(\.id)))
+        return new.count
+    }
+
     public func merged(with other: VoiceMemory) -> VoiceMemory {
         var all = self
         all.forgotten.formUnion(other.forgotten)

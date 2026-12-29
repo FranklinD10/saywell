@@ -9,6 +9,8 @@ enum SettingsPage: Hashable {
     case macros
     case brain
     case checks
+    case keep
+    case guide
     #if DEBUG
         case compareModels
     #endif
@@ -26,6 +28,8 @@ struct SettingsPageView: View {
         case .macros: MacrosView()
         case .brain: BrainView()
         case .checks: ChecksView()
+        case .keep: KeepView(model: model)
+        case .guide: GuideView()
         #if DEBUG
             case .compareModels: EvalView(model: model)
         #endif
@@ -67,6 +71,13 @@ struct SettingsView: View {
                 pageLink(.macros) { settingRow("text.badge.star", "Macros", value: "Greetings, commands") }
             } footer: {
                 Text("Macros are texts you save in advance and put in with one tap on the keyboard.")
+            }
+
+            Section {
+                pageLink(.keep) {
+                    settingRow("arrow.clockwise.circle", "Renewal and backup", value: SigningEnd.date.map { "Until \(SigningEnd.short($0))" })
+                }
+                pageLink(.guide) { settingRow("questionmark.circle", "Guide", value: "One page") }
             }
 
             Section {
@@ -152,6 +163,11 @@ struct SettingsView: View {
             }
 
             Section { MadeBy().listRowBackground(Color.clear) }
+        }
+        .onChange(of: model.restores) {
+            oneLine = Brain.alwaysOneLine
+            writesInGames = Brain.writesFirst(inGame: true)
+            writesElsewhere = Brain.writesFirst(inGame: false)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)

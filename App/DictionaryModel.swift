@@ -50,6 +50,13 @@ final class DictionaryModel {
         persist()
     }
 
+    /// Says how many words came back.
+    func putBack(_ backup: Backup, brings: Bool) -> Int {
+        let count = backup.putBack(backup.words, brings: brings, into: &entries)
+        if count > 0 { persist() }
+        return count
+    }
+
     private func persist() {
         entries.sort { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
         let dictionary = PersonalDictionary(entries: entries)

@@ -15,6 +15,7 @@ struct HomeView: View {
                 header
                 hero
                 SetupCard(model: model).padding(.top, 14)
+                RenewalCard()
                 feed.padding(.top, 8)
                 MadeBy().padding(.top, 44)
             }

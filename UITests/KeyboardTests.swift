@@ -228,6 +228,84 @@ final class KeyboardTests: XCTestCase {
         picture("page-8-tries")
     }
 
+    /// The app says when it runs out and plans a reminder. A backup is saved as a file, and brings back a
+    /// macro that was deleted since.
+    func testRenewalAndBackup() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestFakes", "-endsIn", "20"]
+        start(app)
+        let ends = NSPredicate(format: "label BEGINSWITH 'Works until'")
+        XCTAssertTrue(app.staticTexts.matching(ends).firstMatch.waitForExistence(timeout: 20), "The home page doesn't say when it ends")
+        picture("keep-1-home")
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.switches["In games"].waitForExistence(timeout: 10), "Settings didn't open")
+        open("Macros", in: app, showing: app.buttons["New macro"])
+        app.buttons["New macro"].tap()
+        let macro = app.descendants(matching: .any)["macroText"].firstMatch
+        XCTAssertTrue(macro.waitForExistence(timeout: 10))
+        macro.tap()
+        macro.typeText("Keep this one")
+        app.buttons["Save"].tap()
+        let kept = app.staticTexts["Keep this one"].firstMatch
+        expect("the macro in the list") { kept.exists }
+
+        open("Renewal and backup", in: app, showing: app.buttons["Save a backup"])
+        let reminder = app.switches["remindToRenew"].firstMatch
+        XCTAssertTrue(reminder.waitForExistence(timeout: 5))
+        if reminder.switches.firstMatch.exists { reminder.switches.firstMatch.tap() } else { reminder.tap() }
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 10) { allow.tap() }
+        expect("a reminder planned") { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Next reminder'")).firstMatch.exists }
+        picture("keep-2-page")
+
+        app.buttons["Save a backup"].tap()
+        let save = app.buttons.matching(NSPredicate(format: "label IN {'Save', 'Move', 'Export'}")).firstMatch
+        // A simulator takes its time to open the window with the files.
+        _ = save.waitForExistence(timeout: 60)
+        picture("keep-3-save")
+        XCTAssertTrue(save.exists, "The place to save it didn't open")
+        save.tap()
+        let replace = app.buttons["Replace"].firstMatch
+        if replace.waitForExistence(timeout: 3) { replace.tap() }
+        expect("the backup saved") { app.staticTexts["lastBackup"].exists }
+
+        open("Macros", in: app, showing: app.buttons["New macro"])
+        kept.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        expect("the macro deleted") { !kept.exists }
+
+        open("Renewal and backup", in: app, showing: app.buttons["Put a backup back"])
+        app.buttons["Put a backup back"].tap()
+        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Saywell backup'")).firstMatch
+        let folder = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'On My iPad'")).firstMatch
+        _ = folder.waitForExistence(timeout: 60)
+        if !file.exists, folder.exists { folder.tap() }
+        _ = file.waitForExistence(timeout: 20)
+        picture("keep-4-pick")
+        XCTAssertTrue(file.exists, "The backup isn't there")
+        file.tap()
+        let put = app.buttons["Put it back"].firstMatch
+        if !put.waitForExistence(timeout: 8), app.buttons["Open"].firstMatch.exists { app.buttons["Open"].firstMatch.tap() }
+        XCTAssertTrue(put.waitForExistence(timeout: 10), "It doesn't ask first")
+        picture("keep-5-ask")
+        put.tap()
+        expect("what came back") { app.staticTexts["backupResult"].exists && app.staticTexts["backupResult"].label.contains("1 macro") }
+        picture("keep-6-back")
+        open("Macros", in: app, showing: app.buttons["New macro"])
+        expect("the macro back in the list") { kept.exists }
+        open("Guide", in: app, showing: app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Speak'")).firstMatch)
+        picture("keep-7-guide")
+
+        // The keyboard says it too.
+        app.terminate()
+        let game = launch(["-game", "-endsIn", "20"])
+        XCTAssertTrue(game.staticTexts["gameChat"].waitForExistence(timeout: 20))
+        showSaywell(game)
+        XCTAssertTrue(game.staticTexts.matching(ends).firstMatch.waitForExistence(timeout: 15), "The keyboard doesn't say when it ends")
+        picture("keep-8-keyboard")
+        launch([]).terminate()
+    }
+
     /// In a game a message is written in the keyboard's own box. Nothing reaches the chat before a
     /// tap says so, whatever is done with it, and at every size of the keyboard.
     func testWritingHereFirst() {

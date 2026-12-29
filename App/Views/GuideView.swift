@@ -1,0 +1,40 @@
+import SwiftUI
+
+/// Everything there is to know, on one page.
+struct GuideView: View {
+    private let parts: [(symbol: String, title: String, text: String)] = [
+        ("mic", "Speak", "Tap the mic, speak, and tap the checkmark. Clean, Formal, Casual and Shorter change how it sounds. ↶ puts back your exact words."),
+        ("paperplane", "Send", "In a game your text lands in the keyboard's own box first. Correct it there, then tap Send."),
+        ("text.badge.star", "Macros", "Tap Macros and pick one. Fill in each blank by typing, speaking or tapping an answer. A serious command is shown once more before it goes out."),
+        ("doc.on.clipboard", "Copy and paste", "Copy takes the whole message, without selecting. Clipboard shows what you copied lately. A pin keeps it there."),
+        ("quote.bubble", "Say it", "End with \"make it formal\", \"make it shorter\", \"use my exact words\" or \"scratch that\"."),
+        ("character.book.closed", "A word comes out wrong", "Correct it right after you spoke, and Saywell remembers. Or add it in Settings, Dictionary. Voice training finds the engine that hears you best."),
+        ("speaker.slash", "The game goes silent", "Turn on Record from the app in Settings, go back to the game and try again."),
+        ("arrow.up.and.down", "It covers too much", "The two arrows at the left of the bar make the keyboard smaller, down to one bar."),
+        ("calendar", "Every week", "Leave your computer on now and then, so that Sideloadly can renew Saywell. Open Saywell once a week. Save a backup when you made something new."),
+        ("stethoscope", "Something doesn't work", "Hold the mic for a second to see which part is off. Settings, Checks tells more."),
+    ]
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(parts, id: \.title) { part in
+                    HStack(alignment: .top, spacing: 14) {
+                        Image(systemName: part.symbol).foregroundStyle(Theme.accentText).frame(width: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(part.title).font(.headline).foregroundStyle(Theme.text)
+                            Text(part.text).font(.subheadline).foregroundStyle(Theme.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Guide")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaPadding(.bottom, 80)
+    }
+}

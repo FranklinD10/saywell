@@ -71,7 +71,7 @@ jobs:
           - part: ahead
             tests: testWorkingAhead testSpeed testCorrections
           - part: pages
-            tests: testSetupAndSettings testEveryPage --dark testEveryPage
+            tests: testSetupAndSettings testRenewalAndBackup testEveryPage --dark testEveryPage
           - part: voice
             tests: testVoiceTraining testLearningFromACorrection --dark testVoiceTraining
     steps:

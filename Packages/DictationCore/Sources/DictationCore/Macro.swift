@@ -118,6 +118,10 @@ public struct MacroList: Codable, Equatable, Sendable {
     /// place of the one before, unless the user changed that.
     public mutating func take(_ supplied: [Macro]) -> Bool { Supplied.add(supplied, taken: &taken, to: &macros) }
 
+    /// Whether this copy of the app brought macros of its own, and the ones of them nobody changed.
+    public var bringsOwn: Bool { !taken.isEmpty }
+    public var untouched: Set<UUID> { Set(macros.filter { taken.contains($0) }.map(\.id)) }
+
     /// The command of a line, when one of the macros says it has to be asked about first. It counts
     /// for that command however it got into the message.
     public func asksFirst(before line: String) -> String? {

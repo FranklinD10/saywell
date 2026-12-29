@@ -341,6 +341,10 @@ final class KeyboardViewController: UIInputViewController {
             if let self, self.timer != nil, !self.isBusy { SecondReading.warmUp() }
         }
         Task { [weak self] in await self?.prepareMicrophone() }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.sayWhenItEnds()
+        }
         _ = Self.warmedUp
         SystemSpellChecker.cameLate = { [weak self] word in
             guard let self, word == TypingRules.currentWord(before: self.textDocumentProxy.documentContextBeforeInput) else { return }
@@ -1381,14 +1385,23 @@ final class KeyboardViewController: UIInputViewController {
 
     private static let needsAccess = "Turn on Allow Full Access for Saywell in Settings, General, Keyboard, Keyboards."
 
+    /// In the last two days this copy of Saywell works, a few times a day. Most people never open the app.
+    private func sayWhenItEnds() {
+        guard timer != nil, mode == .idle, let end = SigningEnd.date, Renewal.isSoon(end, now: .now) else { return }
+        let last = UserDefaults.standard.object(forKey: "saidItEnds") as? Date ?? .distantPast
+        guard Date.now.timeIntervalSince(last) > 4 * 3600 else { return }
+        UserDefaults.standard.set(Date.now, forKey: "saidItEnds")
+        flash("Works until \(SigningEnd.short(end)). Renew it soon.", for: 8)
+    }
+
     /// Shows a note that goes away by itself.
-    private func flash(_ text: String) {
+    private func flash(_ text: String, for seconds: Double = 1.8) {
         // A note would end a dictation.
         guard !isBusy else { return }
         mode = .notice(text)
         let since = modeSince
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.8))
+            try? await Task.sleep(for: .seconds(seconds))
             guard let self, self.modeSince == since else { return }
             self.mode = .idle
             self.updateTyping()

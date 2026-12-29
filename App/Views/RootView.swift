@@ -85,6 +85,7 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 model.autoStartIfNeeded()
+                Task { await RenewalReminder.plan() }
             }
             if phase == .background {
                 model.appDidEnterBackground()

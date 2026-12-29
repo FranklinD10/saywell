@@ -12,6 +12,8 @@ final class AppModel {
     let session: DictationSession
     let dictionary: DictionaryModel
     let voice: VoiceModel
+    /// Counts the backups put back, for pages that show settings.
+    var restores = 0
     let bridge: KeyboardBridge
     let onboarding: OnboardingModel
     /// How loud the speaker is right now, 0 to 1. Zero when not recording.

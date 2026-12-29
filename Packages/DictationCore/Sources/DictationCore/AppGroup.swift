@@ -17,14 +17,17 @@ public enum AppGroup {
         return candidates.first(where: isUsable) ?? candidates[0]
     }
 
-    /// The groups a signing profile grants. A profile is signed data with a property list inside.
+    /// The groups a signing profile grants.
     public static func granted(byProfile data: Data) -> [String] {
+        let entitlements = profile(data)?["Entitlements"] as? [String: Any]
+        return entitlements?["com.apple.security.application-groups"] as? [String] ?? []
+    }
+
+    /// A profile is signed data with a property list inside.
+    static func profile(_ data: Data) -> [String: Any]? {
         guard let start = data.range(of: Data("<?xml".utf8)),
-            let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
-            let root = try? PropertyListSerialization.propertyList(
-                from: Data(data[start.lowerBound..<end.upperBound]), format: nil) as? [String: Any],
-            let entitlements = root["Entitlements"] as? [String: Any]
-        else { return [] }
-        return entitlements["com.apple.security.application-groups"] as? [String] ?? []
+            let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex)
+        else { return nil }
+        return try? PropertyListSerialization.propertyList(from: Data(data[start.lowerBound..<end.upperBound]), format: nil) as? [String: Any]
     }
 }

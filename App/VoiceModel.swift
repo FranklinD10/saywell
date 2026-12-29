@@ -69,6 +69,18 @@ final class VoiceModel {
         corrector.use(all)
     }
 
+    /// Takes over what a backup knows about this voice, and its speech engine when this iPad has it.
+    func putBack(_ backup: Backup) async -> Int {
+        let count = memory.takeOver(backup.voice, known: memory.merged(with: DictateLink.place.readVoice(.keyboard)))
+        try? DictateLink.place.writeVoice(memory, .app)
+        refresh()
+        if let saved = backup.engine.flatMap(SpeechEngine.init), saved != engine, await engines().contains(saved) {
+            engine = saved
+            SpeechEngine.current = saved
+        }
+        return count
+    }
+
     /// Puts right the words this user is known to be misheard on. Safe to call from any thread.
     nonisolated func correct(_ text: String) -> String { corrector.correct(text) }
 
