@@ -27,6 +27,22 @@ enum Brain: String, CaseIterable {
 
     /// Whether a message is written in the box inside the keyboard, and only goes into the app when
     /// it is ready. In games that is the only place where it can be corrected.
+    /// Google's own list of models, as it was the last time it could be read.
+    static var geminiModels: [Gemini.Model] {
+        get { shared.data(forKey: "geminiModels").flatMap { try? JSONDecoder().decode([Gemini.Model].self, from: $0) } ?? [] }
+        set { shared.set(try? JSONEncoder().encode(newValue), forKey: "geminiModels") }
+    }
+
+    /// Reads that list again. nil without a key or without internet.
+    static func readGeminiModels() async -> [Gemini.Model]? {
+        guard let key = GeminiKey.read(), let request = try? Gemini.models(key: key),
+            let (data, answer) = try? await URLSession.shared.data(for: request),
+            let models = try? Gemini.readModels(data, status: (answer as? HTTPURLResponse)?.statusCode ?? 0), !models.isEmpty
+        else { return nil }
+        geminiModels = models
+        return models
+    }
+
     static func writesFirst(inGame: Bool) -> Bool {
         if let chosen = shared.object(forKey: writesFirstKey(inGame: inGame)) as? Bool { return chosen }
         // Up to version 0.5 the setting "See the text first" could be on everywhere.

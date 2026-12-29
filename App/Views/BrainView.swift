@@ -16,6 +16,11 @@ struct BrainView: View {
     @State private var hasKey = GeminiKey.read() != nil
     @State private var model = Brain.geminiModel
     @State private var status = Status.none
+    /// Google's own list, so that new models show up here and retired ones go.
+    @State private var models = Brain.geminiModels
+    @State private var typesModel = false
+    @State private var typed = ""
+    private static let another = "another"
 
     var body: some View {
         Form {
@@ -47,29 +52,53 @@ struct BrainView: View {
             if choice == .gemini || listensOnline { keySection }
             if choice == .gemini {
                 Section {
-                    Picker("Model", selection: $model) {
-                        Text("Smart").tag(Gemini.defaultModel)
+                    Picker("Model", selection: pickedModel) {
+                        Text("Smart (recommended)").tag(Gemini.defaultModel)
                         Text("Fast").tag(Gemini.quickModel)
-                        if ![Gemini.defaultModel, Gemini.quickModel].contains(model) { Text(model).tag(model) }
+                        ForEach(models.filter { ![Gemini.defaultModel, Gemini.quickModel].contains($0.id) }) { Text($0.name).tag($0.id) }
+                        if ![Gemini.defaultModel, Gemini.quickModel].contains(model), !models.contains(where: { $0.id == model }) { Text(model).tag(model) }
+                        Text("Another one…").tag(Self.another)
                     }
-                    .onChange(of: model) { _, picked in if picked == Gemini.tidyModel(picked) { Brain.geminiModel = picked } }
-                    TextField(Gemini.defaultModel, text: $model)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit {
-                            Brain.geminiModel = model
-                            model = Brain.geminiModel
-                        }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("geminiModel")
+                    if typesModel {
+                        TextField("Name of the model", text: $typed)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("geminiModelName")
+                            .onSubmit { useTyped() }
+                        Button("Use this model") { useTyped() }.disabled(typed.isEmpty)
+                    } else if !models.isEmpty, !models.contains(where: { $0.id == model }) {
+                        Text("Google doesn't list this model any more. Pick another one.").font(.footnote).foregroundStyle(.red)
+                    }
                 } header: {
                     Text("Gemini model")
                 } footer: {
-                    Text("Smart thinks for a moment and understands best. When its free limit is used up, Fast takes over by itself. The box is for another model, if Google retires these.")
+                    Text("Smart thinks for a moment and understands best. When its free limit is used up, Fast takes over by itself. The others come from Google's own list, once your key is saved. With Another one you can type a name.")
                 }
+                .task(id: hasKey) { if hasKey, let fresh = await Brain.readGeminiModels() { models = fresh } }
             }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .safeAreaPadding(.bottom, 80)
+    }
+
+    private var pickedModel: Binding<String> {
+        Binding {
+            typesModel ? Self.another : model
+        } set: { id in
+            typesModel = id == Self.another
+            guard !typesModel else { return }
+            Brain.geminiModel = id
+            model = Brain.geminiModel
+        }
+    }
+
+    private func useTyped() {
+        Brain.geminiModel = typed
+        model = Brain.geminiModel
+        (typed, typesModel) = ("", false)
     }
 
     private var about: String {

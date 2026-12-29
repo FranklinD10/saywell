@@ -98,6 +98,45 @@ public enum Gemini {
         return request
     }
 
+    /// One of Google's models.
+    public struct Model: Codable, Equatable, Identifiable, Sendable {
+        public let id: String
+        public let name: String
+    }
+
+    /// Asks which models there are today.
+    public static func models(key: String) throws -> URLRequest {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000") else { throw Problem.unknownModel }
+        var request = URLRequest(url: url)
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        return request
+    }
+
+    /// The ones that can tidy a text, the newest first. Google's list also has those for pictures and sound.
+    public static func readModels(_ data: Data, status: Int) throws -> [Model] {
+        struct Answer: Decodable {
+            struct Entry: Decodable {
+                let name: String
+                let displayName: String?
+                let supportedGenerationMethods: [String]?
+            }
+            let models: [Entry]
+        }
+        try check(data, status: status)
+        let others = ["image", "tts", "audio", "live", "embedding", "transcribe", "vision", "robotics", "computer"]
+        // "Latest" always stands for the newest one.
+        func version(_ id: String) -> Double {
+            id.hasSuffix("latest") ? .infinity : id.split(separator: "-").dropFirst().first.flatMap { Double($0) } ?? 0
+        }
+        return try JSONDecoder().decode(Answer.self, from: data).models
+            .filter { $0.supportedGenerationMethods?.contains("generateContent") == true }
+            .map { Model(id: tidyModel($0.name), name: $0.displayName ?? tidyModel($0.name)) }
+            .filter { model in
+                model.id.hasPrefix("gemini-") && !others.contains { model.id.contains($0) } && model.id.firstMatch(of: /-\d{3}$/) == nil
+            }
+            .sorted { version($0.id) == version($1.id) ? $0.name < $1.name : version($0.id) > version($1.id) }
+    }
+
     /// Asks only for the model's description, which opens the connection for the real question.
     public static func greeting(key: String, model: String) throws -> URLRequest {
         guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(tidyModel(model))") else {

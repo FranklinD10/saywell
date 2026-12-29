@@ -1782,7 +1782,7 @@ final class KeyboardViewController: UIInputViewController {
                 empty: "No macros yet. Make them in the Saywell app, under Settings, Macros.",
                 groups: headings.count < 3 ? [] : headings.map { heading in
                     switch heading {
-                    case .recent: "Recent"
+                    case .recent: "Last used"
                     case .often: "Often sent"
                     case .all: "All"
                     case .group(let group): group.isEmpty ? "Other" : group

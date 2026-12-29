@@ -161,6 +161,15 @@ final class KeyboardTests: XCTestCase {
         let box = app.secureTextFields.firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 10), "No box for the key")
         picture("app-2-gemini")
+        let model = app.descendants(matching: .any)["geminiModel"].firstMatch
+        scroll(to: model, in: app)
+        model.tap()
+        let another = app.buttons["Another one…"].firstMatch
+        XCTAssertTrue(another.waitForExistence(timeout: 10), "The models aren't a list to pick from")
+        picture("app-2-models")
+        another.tap()
+        XCTAssertTrue(app.textFields["geminiModelName"].waitForExistence(timeout: 10), "No box for another model")
+        app.swipeDown()
         app.descendants(matching: .any)["Apple, on this iPad"].firstMatch.tap()
         XCTAssertTrue(box.waitForNonExistence(timeout: 10), "The key box stayed after going back to Apple")
         let online = app.switches["listensOnline"].firstMatch
@@ -572,7 +581,7 @@ final class KeyboardTests: XCTestCase {
         expect("the reply sent") { sent.label.contains("[This is reply number 26.]") }
         RunLoop.current.run(until: Date.now + 1)
         macros.tap()
-        app.buttons["Recent"].tap()
+        app.buttons["Last used"].tap()
         expect("only the one used last") { app.staticTexts["Reply number 26"].exists && !app.staticTexts["Reply number 27"].exists }
         app.buttons["All"].tap()
         expect("all of them") { app.staticTexts["Greeting"].exists }
