@@ -77,6 +77,20 @@ public struct ReadingSet: Identifiable, Hashable, Sendable {
         ]),
     ]
 
+    /// The sentences the user sends most, which matter more than any others.
+    public static func messages(_ texts: [String]) -> ReadingSet? {
+        var lines: [String] = []
+        for text in texts {
+            for part in text.split(whereSeparator: { ".?!\n".contains($0) }) {
+                let line = part.trimmingCharacters(in: .whitespaces)
+                guard (4...14).contains(TextStats.words(line).count), !line.contains(where: { $0.isNumber || "{}/#".contains($0) }) else { continue }
+                let whole = line.prefix(1).uppercased() + line.dropFirst() + "."
+                if !lines.contains(whole) { lines.append(whole) }
+            }
+        }
+        return lines.count < 3 ? nil : ReadingSet("messages", "Your own messages", "From your macros and what you send", Array(lines.prefix(40)))
+    }
+
     /// A line for each word in the user's own dictionary.
     public static func own(_ words: [String]) -> ReadingSet? {
         guard !words.isEmpty else { return nil }

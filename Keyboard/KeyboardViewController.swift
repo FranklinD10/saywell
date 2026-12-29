@@ -97,14 +97,18 @@ final class KeyboardViewController: UIInputViewController {
     private lazy var clips = DictateLink.place.readClips()
     private var macros = MacroList()
     /// The headings above the macros. The ones used last come first, once there are many to look through.
-    private enum MacroHeading: Equatable { case recent, all, group(String) }
+    private enum MacroHeading: Equatable { case recent, often, all, group(String) }
     private var macroHeading: MacroHeading?
     private var recentMacros: [Macro] {
         let ids = UserDefaults.standard.stringArray(forKey: "recentMacros") ?? []
         return macros.macros.count < 9 ? [] : ids.compactMap { id in macros.macros.first { $0.id.uuidString == id } }
     }
     private var macroHeadings: [MacroHeading] {
-        (recentMacros.isEmpty ? [] : [.recent]) + [.all] + macros.groups.map(MacroHeading.group)
+        (recentMacros.isEmpty ? [] : [.recent]) + (oftenSent.isEmpty ? [] : [.often]) + [.all] + macros.groups.map(MacroHeading.group)
+    }
+    /// What this person sends again and again, which nobody has to make a macro of.
+    private var oftenSent: [Macro] {
+        learned.messages.often.map { Macro(id: $0.id, name: "Sent \($0.times) times", text: $0.sent) }
     }
     /// The count of the iPad's clipboard when it was last read or written here.
     private var clipboardCount: Int? {
@@ -823,6 +827,15 @@ final class KeyboardViewController: UIInputViewController {
         if early == nil { forgetLive() }
         let all = understood.all
         let command = understood.command
+        // "Macro mute, player 12": it goes into the box, filled in as far as that was said.
+        if box.selectedBlank == nil || !writesHere, let asked = SpokenMacro.find(in: all.text, macros: MacroShelf.read().macros) {
+            if let recordedHereAt { save(raw: all.text, id: id, startedAt: recordedHereAt, result: nil) }
+            recordingHere = false
+            forgetLive()
+            mode = .idle
+            use(asked.macro, answers: asked.answers)
+            return
+        }
         if let command, command.rest.isEmpty || command.order == .scratch {
             // Kept in the app's history all the same.
             if !command.rest.isEmpty, let recordedHereAt { save(raw: all.text, id: id, startedAt: recordedHereAt, result: nil) }
@@ -1608,13 +1621,15 @@ final class KeyboardViewController: UIInputViewController {
         if openPanel == .clips { showPanel() }
     }
 
-    private func use(_ macro: Macro) {
+    /// `answers` are for its blanks, when it was asked for by voice.
+    private func use(_ macro: Macro, answers: [String: String] = [:]) {
         openPanel = nil
         let recent = (UserDefaults.standard.stringArray(forKey: "recentMacros") ?? []).filter { $0 != macro.id.uuidString }
         UserDefaults.standard.set(Array(([macro.id.uuidString] + recent).prefix(15)), forKey: "recentMacros")
         if case .notice = mode { mode = .idle }
-        let (text, blanks) = macro.parts
-        if !writesHere, !blanks.isEmpty {
+        let filled = answers.isEmpty ? macro : macro.filled(with: answers)
+        let (text, blanks) = filled.parts
+        if !writesHere, !blanks.isEmpty || !answers.isEmpty {
             // What was left in the box belongs to another app.
             if !box.isEmpty { (gone, box) = (box, BoxText()) }
             isBorrowed = true
@@ -1623,7 +1638,7 @@ final class KeyboardViewController: UIInputViewController {
         forgetTyped()
         if writesHere {
             if BoxText(text).isCommand, !box.isEmpty { gone = box }
-            changeBox { $0.put(macro) }
+            changeBox { $0.put(filled) }
             origin.isForeign = true
             used = macro
             showKeysForBlank()
@@ -1655,7 +1670,7 @@ final class KeyboardViewController: UIInputViewController {
             guard let self else { return }
             UIDevice.current.playInputClick()
             if self.openPanel == .macros {
-                if let macro = self.macros.macros.first(where: { $0.id == id }) { self.use(macro) }
+                if let macro = (self.macros.macros + self.oftenSent).first(where: { $0.id == id }) { self.use(macro) }
             } else if let clip = self.clips.shown.first(where: { $0.id == id }) {
                 self.changeClips { $0.markPasted(id, at: .now) }
                 self.paste(clip.text)
@@ -1718,6 +1733,7 @@ final class KeyboardViewController: UIInputViewController {
             let index = macroHeading.flatMap(headings.firstIndex) ?? 0
             let shown = switch headings[index] {
             case .recent: recentMacros
+            case .often: oftenSent
             case .all: macros.macros
             case .group(let group): macros.macros.filter { $0.group == group }
             }
@@ -1728,6 +1744,7 @@ final class KeyboardViewController: UIInputViewController {
                 groups: headings.count < 3 ? [] : headings.map { heading in
                     switch heading {
                     case .recent: "Recent"
+                    case .often: "Often sent"
                     case .all: "All"
                     case .group(let group): group.isEmpty ? "Other" : group
                     }

@@ -19,6 +19,7 @@ actor MessageShelf {
 
     /// Working out the words takes a moment, so it is only done again after a change.
     private var latest = Known()
+    private var latestTexts: [String] = []
 
     func read() -> Known {
         guard Self.isOn else { return Known() }
@@ -43,7 +44,12 @@ actor MessageShelf {
     }
 
     private func known(_ messages: MessageMemory) -> Known {
-        if messages != latest.messages { latest = Known(messages: messages, language: OwnLanguage(messages, before: latest.language)) }
+        // The user's own macros are in their words as well, so there is something to go by from day one.
+        let texts = DictateLink.place.readMacros().macros.filter(\.commands.isEmpty).map(\.parts.text)
+        if messages != latest.messages || texts != latestTexts {
+            latest = Known(messages: messages, language: OwnLanguage(messages, texts: texts, before: latest.language))
+            latestTexts = texts
+        }
         return latest
     }
 }

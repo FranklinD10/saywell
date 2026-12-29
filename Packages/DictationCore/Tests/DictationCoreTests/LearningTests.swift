@@ -144,6 +144,22 @@ import Testing
         }
     }
 
+    /// The macros are in somebody's own words too, so they count from the first day.
+    @Test func macrosCountFromDayOne() {
+        let texts = ["I am still looking into it.", "Kwaku is at the garage.", "Thank you for the report.", "Please send the video.", "Have a nice day."]
+        let own = OwnLanguage(MessageMemory(), texts: texts)
+        #expect(own.doubts(in: "I am steel waiting", sense: .none).map(\.meant) == ["still"])
+        #expect(own.names == ["Kwaku"])
+        let set = ReadingSet.messages(texts + ["Report {report ID} is closed now.", "Hi."])
+        #expect(set?.lines.map(\.text) == texts)
+        #expect(ReadingSet.messages(["Hi there."]) == nil)
+    }
+
+    @Test func whatIsSentAgainAndAgain() {
+        let memory = memory((0..<3).map { _ in .init(sent: "Thank you for the report.") } + [.init(sent: "On my way now")])
+        #expect(memory.often.map(\.sent) == ["Thank you for the report."])
+    }
+
     // MARK: Sent or deleted
 
     @Test func aMessageIsSentAtOnceAndDeletedBitByBit() {

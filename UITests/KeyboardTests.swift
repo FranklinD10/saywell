@@ -922,6 +922,25 @@ final class KeyboardTests: XCTestCase {
         XCTAssertFalse(message.exists)
     }
 
+    /// "Macro mute, player 12": the macro lands in the box, filled in as far as it was said, and waits there.
+    func testMacroByVoice() {
+        let app = launch(["-game", "-macros", "-says", "macro mute player 12 30 minutes spam|macro check"])
+        let (chat, sent) = (app.staticTexts["gameChat"], app.staticTexts["gameSent"])
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        showSaywell(app)
+        biggest(app)
+        app.buttons["dictateMic"].tap()
+        expect("the command, filled in") { self.shown(app) == "/mute 12 30 spam" }
+        XCTAssertEqual(chat.label, "[]", "It was typed too early")
+        picture("say-1-macro")
+        app.buttons["boxMain"].tap()
+        expect("the command sent") { sent.label.contains("[/mute 12 30 spam]") }
+        RunLoop.current.run(until: Date.now + 1)
+        app.buttons["dictateMic"].tap()
+        expect("the blank that is left") { self.shown(app) == "/check {player ID}" && app.buttons["boxMain"].label == "Next" }
+        picture("say-2-blank")
+    }
+
     /// Fetches the open speech engine and has it read a sentence, in the app and then inside the
     /// keyboard. It needs the internet and some minutes, so it only runs when it is asked for.
     func testOpenEngine() {

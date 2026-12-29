@@ -150,6 +150,12 @@ public struct MessageMemory: Codable, Sendable, Equatable {
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 
+    /// What was sent again and again, the most often first.
+    public var often: [SentMessage] {
+        messages.filter { $0.times >= 3 && TextStats.words($0.sent).count >= 3 && !$0.sent.contains("{") }
+            .sorted { ($0.times, $0.at) > ($1.times, $1.at) }.prefix(12).map(\.self)
+    }
+
     /// Of the last dictated messages, how many went out the way Saywell wrote them.
     public func unchanged(ofLast most: Int = 20) -> (good: Int, all: Int) {
         let last = messages.compactMap(\.isUnchanged).suffix(most)

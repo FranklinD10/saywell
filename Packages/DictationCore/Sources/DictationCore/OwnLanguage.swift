@@ -1,6 +1,7 @@
 import Foundation
 
-/// The words one person uses, and which of them stand together, counted in the messages they sent.
+/// The words one person uses, and which of them stand together, counted in the messages they sent and in
+/// the ones they keep as macros.
 public struct OwnLanguage: Sendable {
     public static let none = OwnLanguage(MessageMemory())
 
@@ -20,14 +21,13 @@ public struct OwnLanguage: Sendable {
     private let size: Int
 
     /// `before` is what was made of these messages earlier, which saves most of the work.
-    public init(_ memory: MessageMemory, before: OwnLanguage? = nil) {
-        size = memory.messages.count
+    public init(_ memory: MessageMemory, texts: [String] = [], before: OwnLanguage? = nil) {
+        size = memory.messages.count + texts.count
         var capitals: [String: (own: Int, all: Int, form: String)] = [:]
-        for message in memory.messages {
-            let weight = min(message.times, 3)
+        for (text, weight) in memory.messages.map({ ($0.sent, min($0.times, 3)) }) + texts.map({ ($0, 1) }) {
             var previous: String?
-            for word in VoiceMemory.words(in: message.sent) {
-                let form = String(message.sent[word.range])
+            for word in VoiceMemory.words(in: text) {
+                let form = String(text[word.range])
                 counts[word.plain, default: 0] += weight
                 if let previous {
                     pairs[previous + " " + word.plain, default: 0] += weight

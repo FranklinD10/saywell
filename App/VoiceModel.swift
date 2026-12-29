@@ -90,8 +90,11 @@ final class VoiceModel {
     // MARK: Lines
 
     var sets: [ReadingSet] {
-        ReadingSet.practice + [ReadingSet.own(dictionary.entries.map(\.term).filter { !$0.isEmpty })].compactMap { $0 }
+        ([ownMessages] + ReadingSet.practice.map(Optional.some) + [ReadingSet.own(dictionary.entries.map(\.term).filter { !$0.isEmpty })]).compactMap { $0 }
     }
+
+    @ObservationIgnored private lazy var ownMessages = ReadingSet.messages(
+        DictateLink.place.readMessages().often.map(\.sent) + MacroShelf.read().macros.filter(\.commands.isEmpty).map(\.text))
 
     func count(of set: ReadingSet) -> Int { set.lines.filter { saved.read[$0.id] != nil }.count }
     func isRead(_ line: ReadingLine) -> Bool { saved.read[line.id] != nil }

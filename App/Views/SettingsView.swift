@@ -73,7 +73,7 @@ struct SettingsView: View {
                 pageLink(.tones) { settingRow("theatermasks", "Tones", value: "Make your own") }
                 pageLink(.macros) { settingRow("text.badge.star", "Macros", value: "Greetings, commands") }
             } footer: {
-                Text("Macros are texts you save in advance and put in with one tap on the keyboard.")
+                Text("Macros are texts you save in advance and put in with one tap on the keyboard, or by saying \"macro\" and the name.")
             }
 
             Section {

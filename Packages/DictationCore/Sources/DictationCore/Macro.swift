@@ -85,6 +85,17 @@ public struct Macro: Codable, Equatable, Identifiable, Sendable {
         return (words + rest, found)
     }
 
+    /// The same with these blanks filled in, by their names.
+    public func filled(with answers: [String: String]) -> Macro {
+        var filled = self
+        for (name, answer) in answers {
+            let blank = #"\{\s*"# + NSRegularExpression.escapedPattern(for: name) + #"\s*(:[^{}\n]*)?\}"#
+            filled.text = filled.text.replacingOccurrences(
+                of: blank, with: NSRegularExpression.escapedTemplate(for: answer), options: .regularExpression)
+        }
+        return filled
+    }
+
     private static func blank(_ inside: Substring) -> (name: String, answers: [String])? {
         func pieces(_ text: Substring) -> [String] {
             text.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
