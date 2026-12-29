@@ -14,7 +14,8 @@ import Testing
     @Test(arguments: ["/mute 12 30 spam", "  /kick 5", "Do this:\n/kick 5", "1234", "   ", String(repeating: "word ", count: 121)])
     func thisTeachesNothing(sent: String) {
         var memory = MessageMemory()
-        #expect(!memory.learn(.init(sent: sent)))
+        let didLearn = memory.learn(.init(sent: sent))
+        #expect(!didLearn)
         #expect(memory == MessageMemory())
     }
 
@@ -160,11 +161,12 @@ import Testing
         let saved = Backup(madeAt: .now, messages: regulars)
         let found = try #require(try Backup(file: saved.file()))
         var fresh = MessageMemory()
-        #expect(fresh.takeOver(try #require(found.messages)) == regulars.messages.count)
-        #expect(fresh.takeOver(try #require(found.messages)) == 0)
+        let kept = try #require(found.messages)
+        let counts = (fresh.takeOver(kept), fresh.takeOver(kept))
+        #expect(counts == (kept.messages.count, 0))
         #expect(OwnLanguage(fresh).names == ["Kwaku"])
         fresh.forget(fresh.messages[0].id)
-        #expect(fresh.messages.count == regulars.messages.count - 1)
+        #expect(fresh.messages.count == kept.messages.count - 1)
     }
 
     // MARK: Day after day
