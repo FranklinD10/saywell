@@ -247,7 +247,7 @@ private final class CardCell: UICollectionViewCell {
         text.text = String(card.text.prefix(240)).replacingOccurrences(of: "\n", with: " ")
         text.font = .systemFont(ofSize: card.title.isEmpty ? 15 : 13.5)
         text.textColor = card.title.isEmpty ? .label : .secondaryLabel
-        text.numberOfLines = card.title.isEmpty ? 3 : 1
+        text.numberOfLines = !card.title.isEmpty ? 1 : (card.note.isEmpty ? 3 : 2)
         note.text = card.note
         note.isHidden = card.note.isEmpty
         pin.isHidden = !canChange

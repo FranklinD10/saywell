@@ -271,6 +271,48 @@ import Testing
     }
 }
 
+@Suite struct CommandLinesTests {
+    private let post = "Please run:\n1. /mute 12 30 spam (Report #4) by Alex\n\n2) /mute 45 60 insults\n• `/reset 7`\n> **/kick 9 away**\nthanks / bye\n1/2 done\n/ 5"
+    private let four = ["/mute 12 30 spam (Report #4) by Alex", "/mute 45 60 insults", "/reset 7", "/kick 9 away"]
+
+    @Test func theyAreFoundInAMessage() {
+        #expect(CommandLines.find(in: post) == four)
+        #expect(CommandLines.find(in: "See https://a.b/c\nHello") == [])
+        #expect(CommandLines.only(in: "\n `/reset 7` \n") == "/reset 7")
+        #expect(CommandLines.only(in: "Do this\n/reset 7") == nil)
+        #expect(CommandLines.only(in: "Hello") == nil)
+    }
+
+    @Test func eachGetsItsOwnCard() {
+        var clips = Clips()
+        #expect(clips.add(post, at: .now))
+        #expect(clips.shown.map(\.text) == [post] + four)
+        #expect(clips.current?.text == post && clips.newest?.commands == four)
+        clips.markPasted(clips.shown[1].id, at: .now)
+        #expect(clips.shown.map { $0.pasted != nil } == [false, true, false, false, false])
+        // Copied again it is new again, and in the list only once.
+        clips.add(four[0], at: .now)
+        #expect(clips.shown.map(\.text) == [four[0], post] + four.dropFirst())
+        #expect(clips.shown[0].pasted == nil && clips.shown[0].commands.isEmpty)
+        // A list kept by an older version can still be read.
+        let old = #"{"id":"6E1A9E0E-8E0B-4B52-9B0B-0A5B5C1D2E3F","text":"a","at":0,"isPinned":true}"#
+        #expect((try? JSONDecoder().decode(Clip.self, from: Data(old.utf8)))?.isPinned == true)
+    }
+
+    @Test func theyGoOneAtATime() {
+        var box = BoxText("Hello")
+        box.lineUp(Array(four.prefix(2)))
+        box.lineUp([four[2]])
+        #expect(box.waiting == 3 && box.before == four[0])
+        #expect(box.takeMessage(byLine: true) == four[0])
+        #expect(box.waiting == 2 && box.before == four[1])
+        #expect(box.takeMessage(byLine: true) == four[1])
+        #expect(box.text == four[2] && box.after.isEmpty)
+        #expect(box.takeMessage(byLine: true) == four[2])
+        #expect(box.isEmpty)
+    }
+}
+
 @Suite struct ClipsTests {
     @Test func onlyWhatIsOnTheClipboardIsCurrent() {
         var clips = Clips()

@@ -1288,7 +1288,7 @@ final class KeyboardViewController: UIInputViewController {
         if box.isEmpty { (isBorrowed, used) = (false, nil) }
         lookAtTheApp()
         updateTyping()
-        if !box.isEmpty { flash("The next command is ready.") }
+        if !box.isEmpty { flash(box.waiting > 1 ? "The next command is ready. \(box.waiting) to go." : "The last command is ready.") }
         // A second tap must not land on what is there now.
         isSending = true
         Task { [weak self] in
@@ -1457,11 +1457,36 @@ final class KeyboardViewController: UIInputViewController {
     private func paste(_ text: String) {
         openPanel = nil
         if case .notice = mode { mode = .idle }
+        var text = text
+        if needsOneLine {
+            // On one line, several commands would be one long, wrong command.
+            let commands = CommandLines.find(in: text)
+            if commands.count > 1 { return lineUp(commands) }
+            if let command = CommandLines.only(in: text) {
+                if writesHere, box.isCommand, box.selectedBlank == nil { return lineUp([command]) }
+                text = command
+            }
+            text = OneLine.flatten(text)
+        }
         forgetTyped()
-        let text = needsOneLine ? OneLine.flatten(text) : text
         if !writesHere { isUntouched = false }
         textDocumentProxy.insertText(text)
         updateTyping()
+    }
+
+    /// Commands go into the keyboard's own box, and each Send does the first of them.
+    private func lineUp(_ commands: [String]) {
+        if !writesHere {
+            // What was left in the box belongs to another app.
+            if !box.isEmpty { (gone, box) = (box, BoxText()) }
+            isBorrowed = true
+            lookAtTheApp()
+        }
+        forgetTyped()
+        if !box.isEmpty, !box.isCommand { gone = box }
+        changeBox { $0.lineUp(commands) }
+        updateTyping()
+        if box.waiting > 1 { flash("\(box.waiting) commands. Send does one at a time.") }
     }
 
     private enum Look { case opening, listing, pasting }
@@ -1556,6 +1581,7 @@ final class KeyboardViewController: UIInputViewController {
             if self.openPanel == .macros {
                 if let macro = self.macros.macros.first(where: { $0.id == id }) { self.use(macro) }
             } else if let clip = self.clips.shown.first(where: { $0.id == id }) {
+                self.changeClips { $0.markPasted(id, at: .now) }
                 self.paste(clip.text)
             }
         }
@@ -1608,7 +1634,7 @@ final class KeyboardViewController: UIInputViewController {
         case .clips:
             let shown = clips.shown
             cards.content = .init(
-                title: "Clipboard", cards: shown.map { .init(id: $0.id, text: $0.text, isPinned: $0.isPinned) },
+                title: "Clipboard", cards: shown.map { .init(id: $0.id, text: $0.text, note: Self.note(on: $0), isPinned: $0.isPinned) },
                 empty: canReachApp ? "What you copy is kept here, on this iPad only." : Self.needsAccess,
                 action: shown.allSatisfy(\.isPinned) ? nil : (asksToClear ? "Delete all?" : "Clear"), canChange: true)
         case .macros:
@@ -1632,6 +1658,12 @@ final class KeyboardViewController: UIInputViewController {
                 }, group: index,
                 action: writesHere && !box.isEmpty ? "Save this text" : nil)
         }
+    }
+
+    private static func note(on clip: Clip) -> String {
+        let count = clip.commands.count
+        return [clip.pasted == nil ? nil : "✓ Pasted", count > 1 ? "\(count) commands, one after the other" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The tools say what they are where there is room for it.

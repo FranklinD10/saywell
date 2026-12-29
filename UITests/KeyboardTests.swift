@@ -283,9 +283,12 @@ final class KeyboardTests: XCTestCase {
         _ = file.waitForExistence(timeout: 20)
         picture("keep-4-pick")
         XCTAssertTrue(file.exists, "The backup isn't there")
-        file.tap()
         let put = app.buttons["Put it back"].firstMatch
-        if !put.waitForExistence(timeout: 8), app.buttons["Open"].firstMatch.exists { app.buttons["Open"].firstMatch.tap() }
+        for _ in 0..<3 where !put.exists && file.exists {
+            // On its picture: a tap on the name does nothing.
+            file.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            _ = put.waitForExistence(timeout: 10)
+        }
         XCTAssertTrue(put.waitForExistence(timeout: 10), "It doesn't ask first")
         picture("keep-5-ask")
         put.tap()
@@ -596,6 +599,47 @@ final class KeyboardTests: XCTestCase {
         app.buttons["toolBox"].tap()
         press("b", in: app)
         expect("a letter in the app") { words().lowercased().hasSuffix("b") }
+    }
+
+    /// A copied message with several commands: each has a card, and all of them can go one after the other.
+    func testCopiedCommands() {
+        let app = launch(["-game", "-macros", "-copied"])
+        let sent = app.staticTexts["gameSent"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 20))
+        showSaywell(app)
+        biggest(app)
+        let (tool, main) = (app.buttons["toolClips"], app.buttons["boxMain"])
+        let card = { (start: String) in
+            app.staticTexts.matching(identifier: "cardText").matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
+        }
+        tool.tap()
+        expect("the message and its three commands") { app.staticTexts.matching(identifier: "cardText").count == 4 }
+        picture("commands-1-list")
+        card("/mute 45").tap()
+        expect("one command in the box") { self.shown(app) == "/mute 45 60 insults" }
+        main.tap()
+        expect("that one sent") { sent.label.contains("[/mute 45 60 insults]") }
+        RunLoop.current.run(until: Date.now + 1)
+        tool.tap()
+        XCTAssertTrue(app.staticTexts["✓ Pasted"].waitForExistence(timeout: 5), "It doesn't show which was used")
+        picture("commands-2-used")
+        card("Please").tap()
+        expect("all three in the box") { self.shown(app).hasPrefix("/mute 12 30 spam") && self.shown(app).hasSuffix("/reset 7") }
+        picture("commands-3-lined-up")
+        main.tap()
+        expect("the first sent") { sent.label.contains("[/mute 12 30 spam]") }
+        expect("two left") { self.shown(app).hasPrefix("/mute 45 60 insults") }
+        RunLoop.current.run(until: Date.now + 1)
+        main.tap()
+        expect("the last one left") { self.shown(app) == "/reset 7" }
+        RunLoop.current.run(until: Date.now + 1)
+        main.tap()
+        // A serious command is asked about, whoever wrote it.
+        XCTAssertTrue(app.staticTexts["panelText"].waitForExistence(timeout: 5), "It isn't asked about")
+        XCTAssertFalse(sent.label.contains("/reset"))
+        RunLoop.current.run(until: Date.now + 1)
+        app.buttons["panelAction"].tap()
+        expect("the last one sent") { sent.label.contains("[/reset 7]") }
     }
 
     /// "Make it formal" and the like are done, not typed.

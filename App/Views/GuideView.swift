@@ -6,7 +6,7 @@ struct GuideView: View {
         ("mic", "Speak", "Tap the mic, speak, and tap the checkmark. Clean, Formal, Casual and Shorter change how it sounds. ↶ puts back your exact words."),
         ("paperplane", "Send", "In a game your text lands in the keyboard's own box first. Correct it there, then tap Send."),
         ("text.badge.star", "Macros", "Tap Macros and pick one. Fill in each blank by typing, speaking or tapping an answer. A serious command is shown once more before it goes out."),
-        ("doc.on.clipboard", "Copy and paste", "Copy takes the whole message, without selecting. Clipboard shows what you copied lately. A pin keeps it there."),
+        ("doc.on.clipboard", "Copy and paste", "Copy takes the whole message, without selecting. Clipboard shows what you copied lately. A pin keeps it there. If a copied text has several commands, each one also gets its own card."),
         ("quote.bubble", "Say it", "End with \"make it formal\", \"make it shorter\", \"use my exact words\" or \"scratch that\"."),
         ("character.book.closed", "A word comes out wrong", "Correct it right after you spoke, and Saywell remembers. Or add it in Settings, Dictionary. Voice training finds the engine that hears you best."),
         ("speaker.slash", "The game goes silent", "Turn on Record from the app in Settings, go back to the game and try again."),

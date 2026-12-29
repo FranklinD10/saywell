@@ -67,7 +67,7 @@ jobs:
           - part: first
             tests: testSpokenCommands testWritingHereFirst --dark testWritingHereFirst
           - part: macros
-            tests: testMacros testManyMacros testCopyAndPaste testTheBoxRestsWhileListening --dark testMacros testCopyAndPaste
+            tests: testMacros testManyMacros testCopyAndPaste testCopiedCommands testTheBoxRestsWhileListening --dark testMacros testCopyAndPaste
           - part: ahead
             tests: testWorkingAhead testSpeed testCorrections
           - part: pages

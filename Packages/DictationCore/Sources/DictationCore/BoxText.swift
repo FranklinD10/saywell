@@ -89,8 +89,23 @@ public struct BoxText: Codable, Equatable, Sendable {
             self = BoxText()
             return all
         }
-        self = BoxText(lines.dropFirst().joined(separator: "\n"))
+        showFirst(of: Array(lines.dropFirst()))
         return lines[0]
+    }
+
+    /// How many commands wait, one to a line.
+    public var waiting: Int { isCommand ? text.split(whereSeparator: \.isNewline).count : 0 }
+
+    /// Puts commands below the ones that wait already. Any other text makes way for them.
+    public mutating func lineUp(_ commands: [String]) {
+        let before = isCommand ? text.split(whereSeparator: \.isNewline).map(String.init) : []
+        showFirst(of: before + commands)
+    }
+
+    /// The cursor stands in the command that goes next, so that this one can be seen.
+    private mutating func showFirst(of lines: [String]) {
+        self = BoxText(lines.first ?? "")
+        if lines.count > 1 { after = "\n" + lines.dropFirst().joined(separator: "\n") }
     }
 
     /// Deletes what is selected, or else what stands before the cursor. A blank goes as a whole.
