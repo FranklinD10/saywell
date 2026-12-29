@@ -143,8 +143,10 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         _ grid: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt index: IndexPath
     ) -> CGSize {
         let width = max(grid.bounds.width - 20, 100)
-        let columns = max(1, (width / 300).rounded(.down))
-        let height: CGFloat = content.cards.contains { !$0.note.isEmpty } ? 88 : 64
+        // Cards with a name are found by it, so they can be small. The others have to show their text.
+        let isNamed = content.cards.contains { !$0.title.isEmpty }
+        let columns = max(1, (width / (isNamed ? 225 : 300)).rounded(.down))
+        let height: CGFloat = !isNamed ? 64 : (content.cards.contains { !$0.note.isEmpty } ? 78 : 54)
         return CGSize(width: ((width - 8 * (columns - 1)) / columns).rounded(.down), height: height)
     }
 }
@@ -211,7 +213,7 @@ private final class CardCell: UICollectionViewCell {
         text.text = String(card.text.prefix(240)).replacingOccurrences(of: "\n", with: " ")
         text.font = .systemFont(ofSize: card.title.isEmpty ? 15 : 13.5)
         text.textColor = card.title.isEmpty ? .label : .secondaryLabel
-        text.numberOfLines = card.title.isEmpty ? 3 : (card.note.isEmpty ? 2 : 1)
+        text.numberOfLines = card.title.isEmpty ? 3 : 1
         note.text = card.note
         note.isHidden = card.note.isEmpty
         pin.isHidden = !canChange

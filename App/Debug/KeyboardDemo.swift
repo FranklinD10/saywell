@@ -28,7 +28,11 @@
             // Every test starts without a message, a macro or a copied text of the one before.
             try? DictateLink.place.writeUnsent(.init(box: BoxText(), gone: nil, at: .distantPast))
             try? DictateLink.place.writeClips(Clips())
-            try? DictateLink.place.writeMacros(MacroList(ProcessInfo.processInfo.arguments.contains("-macros") ? Self.macros : []))
+            var macros = ProcessInfo.processInfo.arguments.contains("-macros") ? Self.macros : []
+            if ProcessInfo.processInfo.arguments.contains("-many") {
+                macros += (1...40).map { Macro(name: "Reply number \($0)", text: "This is reply number \($0).", group: $0 < 25 ? "Replies" : "More") }
+            }
+            try? DictateLink.place.writeMacros(MacroList(macros))
             try? DictateLink.place.writeTones(ProcessInfo.processInfo.arguments.contains("-ownTones") ? OwnTone.ideas : [])
         }
 

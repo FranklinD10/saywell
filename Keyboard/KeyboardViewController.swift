@@ -86,8 +86,16 @@ final class KeyboardViewController: UIInputViewController {
     /// Read when they are first asked for. Most of the time the keyboard only opens to type.
     private lazy var clips = DictateLink.place.readClips()
     private var macros = MacroList()
-    /// The heading picked among the macros. 0 is all of them.
-    private var macroGroup = 0
+    /// The headings above the macros. The ones used last come first, once there are many to look through.
+    private enum MacroHeading: Equatable { case recent, all, group(String) }
+    private var macroHeading: MacroHeading?
+    private var recentMacros: [Macro] {
+        let ids = UserDefaults.standard.stringArray(forKey: "recentMacros") ?? []
+        return macros.macros.count < 9 ? [] : ids.compactMap { id in macros.macros.first { $0.id.uuidString == id } }
+    }
+    private var macroHeadings: [MacroHeading] {
+        (recentMacros.isEmpty ? [] : [.recent]) + [.all] + macros.groups.map(MacroHeading.group)
+    }
     /// The count of the iPad's clipboard when it was last read or written here.
     private var clipboardCount: Int? {
         get { UserDefaults.standard.object(forKey: "clipboardCount") as? Int }
@@ -1460,6 +1468,8 @@ final class KeyboardViewController: UIInputViewController {
 
     private func use(_ macro: Macro) {
         openPanel = nil
+        let recent = (UserDefaults.standard.stringArray(forKey: "recentMacros") ?? []).filter { $0 != macro.id.uuidString }
+        UserDefaults.standard.set(Array(([macro.id.uuidString] + recent).prefix(15)), forKey: "recentMacros")
         if case .notice = mode { mode = .idle }
         let (text, blanks) = macro.parts
         if !writesHere, !blanks.isEmpty {
@@ -1493,8 +1503,9 @@ final class KeyboardViewController: UIInputViewController {
         let cards = CardPanel()
         cards.onClose = { [weak self] in self?.openPanel = nil }
         cards.onGroup = { [weak self] index in
-            self?.macroGroup = index
-            self?.showPanel()
+            guard let self, self.macroHeadings.indices.contains(index) else { return }
+            self.macroHeading = self.macroHeadings[index]
+            self.showPanel()
         }
         cards.onPick = { [weak self] id in
             guard let self else { return }
@@ -1550,14 +1561,24 @@ final class KeyboardViewController: UIInputViewController {
                 empty: canReachApp ? "What you copy is kept here, on this iPad only." : Self.needsAccess,
                 action: shown.allSatisfy(\.isPinned) ? nil : (asksToClear ? "Delete all?" : "Clear"), canChange: true)
         case .macros:
-            let groups = macros.groups
-            macroGroup = min(macroGroup, groups.count)
-            let picked = macroGroup == 0 ? nil : groups[macroGroup - 1]
+            let headings = macroHeadings
+            let index = macroHeading.flatMap(headings.firstIndex) ?? 0
+            let shown = switch headings[index] {
+            case .recent: recentMacros
+            case .all: macros.macros
+            case .group(let group): macros.macros.filter { $0.group == group }
+            }
             cards.content = .init(
                 title: "Macros",
-                cards: macros.macros.filter { picked == nil || $0.group == picked }.map { .init(id: $0.id, title: $0.name, text: $0.parts.text, note: $0.note ?? "") },
+                cards: shown.map { .init(id: $0.id, title: $0.name, text: $0.parts.text, note: $0.note ?? "") },
                 empty: "No macros yet. Make them in the Saywell app, under Settings, Macros.",
-                groups: groups.count < 2 ? [] : ["All"] + groups.map { $0.isEmpty ? "Other" : $0 }, group: macroGroup,
+                groups: headings.count < 3 ? [] : headings.map { heading in
+                    switch heading {
+                    case .recent: "Recent"
+                    case .all: "All"
+                    case .group(let group): group.isEmpty ? "Other" : group
+                    }
+                }, group: index,
                 action: writesHere && !box.isEmpty ? "Save this text" : nil)
         }
     }

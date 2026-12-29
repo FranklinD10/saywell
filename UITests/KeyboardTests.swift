@@ -429,6 +429,30 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ok"].waitForExistence(timeout: 5), "It wasn't saved")
     }
 
+    /// With many macros, the ones used last are the first to be shown.
+    func testManyMacros() {
+        let app = launch(["-game", "-macros", "-many"])
+        XCTAssertTrue(app.staticTexts["gameChat"].waitForExistence(timeout: 20))
+        showSaywell(app)
+        biggest(app)
+        let (macros, sent) = (app.buttons["toolMacros"], app.staticTexts["gameSent"])
+        macros.tap()
+        app.buttons["More"].tap()
+        XCTAssertTrue(app.staticTexts["Reply number 26"].waitForExistence(timeout: 5), "The group is empty")
+        picture("many-1-group")
+        app.staticTexts["Reply number 26"].tap()
+        expect("the reply in the box") { self.shown(app) == "This is reply number 26." }
+        app.buttons["boxMain"].tap()
+        expect("the reply sent") { sent.label.contains("[This is reply number 26.]") }
+        RunLoop.current.run(until: Date.now + 1)
+        macros.tap()
+        app.buttons["Recent"].tap()
+        expect("only the one used last") { app.staticTexts["Reply number 26"].exists && !app.staticTexts["Reply number 27"].exists }
+        app.buttons["All"].tap()
+        expect("all of them") { app.staticTexts["Greeting"].exists }
+        picture("many-2-all")
+    }
+
     /// Copying without selecting, pasting, and the list of what was copied.
     func testCopyAndPaste() {
         let app = launch([])
