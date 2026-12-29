@@ -48,6 +48,7 @@ struct SettingsView: View {
     @State private var confirmingClear = false
     @State private var oneLine = Brain.alwaysOneLine
     @AppStorage("recordsFromApp", store: DictateLink.defaults) private var recordsFromApp = false
+    @AppStorage("filtersSound", store: DictateLink.defaults) private var filtersSound = false
     /// Watched, so that the row changes as soon as another AI is picked.
     @AppStorage("brain", store: DictateLink.defaults) private var brain = Brain.apple.rawValue
     @State private var writesInGames = Brain.writesFirst(inGame: true)
@@ -114,6 +115,12 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             } footer: {
                 Text("The dictionary fixes names the transcriber gets wrong.")
+            }
+
+            Section {
+                Toggle("Filter out the game's sound", isOn: $filtersSound)
+            } footer: {
+                Text("For games with loud sound or voice chat, which the mic hears too. Say the same sentence with and without it, and keep what works best. It counts when the keyboard records by itself.")
             }
 
             Section {

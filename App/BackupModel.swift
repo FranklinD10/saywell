@@ -3,7 +3,7 @@ import Foundation
 
 /// Gathers what goes into a backup, and puts it back.
 extension AppModel {
-    private static let switches = ["alwaysOneLine", "writesFirstInGames", "writesFirstElsewhere", "recordsFromApp", "learnsFromSent"]
+    private static let switches = ["alwaysOneLine", "writesFirstInGames", "writesFirstElsewhere", "recordsFromApp", "filtersSound", "learnsFromSent"]
 
     func makeBackup() -> Backup {
         let (macros, tones, taken) = (MacroShelf.read(), ToneShelf.read(), DictateLink.place.readTaken())

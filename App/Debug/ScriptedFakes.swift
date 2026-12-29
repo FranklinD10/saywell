@@ -71,7 +71,7 @@
             SpeechEngine.current = .standard
             return VoiceModel(
                 folder: folder, dictionary: dictionary, ears: hear,
-                engines: { [.standard, .apple("en-US", isQuick: false), .apple("en-GB", isQuick: false), .accent("en-US")] })
+                engines: { [.standard, .apple("en-US", isQuick: true), .apple("en-GB", isQuick: false), .accent("en-US")] })
         }
 
         private static let hear: VoiceModel.Ears = { _, engine, line in

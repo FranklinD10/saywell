@@ -16,11 +16,17 @@ enum SpeechEngine: Hashable, Sendable {
     /// Google's engine, online, for people who turned it on.
     case online
 
-    static let standard = SpeechEngine.apple("en-US", isQuick: true)
+    /// The careful one. It shows the words a moment later than the quick one, and gets more of them right.
+    static let standard = SpeechEngine.apple("en-US", isQuick: false)
 
     /// The one in use.
     static var current: SpeechEngine {
-        get { DictateLink.defaults.string(forKey: "speechEngine").flatMap(SpeechEngine.init) ?? standard }
+        get {
+            let picked = DictateLink.defaults.string(forKey: "speechEngine").flatMap(SpeechEngine.init) ?? standard
+            // The quick one was the first choice before 0.8.
+            if case .apple(let english, isQuick: true) = picked { return .apple(english, isQuick: false) }
+            return picked
+        }
         set { DictateLink.defaults.set(newValue.id, forKey: "speechEngine") }
     }
 
@@ -79,7 +85,7 @@ enum SpeechEngine: Hashable, Sendable {
         if SpeechTranscriber.isAvailable {
             let locales = await SpeechTranscriber.supportedLocales
             engines.append(standard)
-            engines += englishes.filter { has($0, in: locales) }.map { SpeechEngine.apple($0, isQuick: false) }
+            engines += englishes.filter { has($0, in: locales) }.map { SpeechEngine.apple($0, isQuick: false) }.filter { $0 != standard }
         }
         let locales = await DictationTranscriber.supportedLocales
         engines += englishes.filter { has($0, in: locales) }.map { SpeechEngine.accent($0) }

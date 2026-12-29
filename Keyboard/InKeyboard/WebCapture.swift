@@ -46,8 +46,11 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             wantsStart = true
             return
         }
-        webView.evaluateJavaScript("dictateStart()")
+        webView.evaluateJavaScript("dictateStart(\(Self.filters))")
     }
+
+    /// Leaves out what the iPad's own speakers play, such as a game or its voice chat.
+    private static var filters: Bool { DictateLink.defaults.bool(forKey: "filtersSound") }
 
     /// Lets go of the microphone. Returns once the page has handed over its last chunk, or only when
     /// the microphone is free for others.
@@ -77,7 +80,7 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         loaded = true
         if wantsStart {
             wantsStart = false
-            webView.evaluateJavaScript("dictateStart()")
+            webView.evaluateJavaScript("dictateStart(\(Self.filters))")
         }
     }
 
@@ -122,7 +125,7 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         // `turn` counts the starts and stops. A start whose turn is over gives its microphone back.
         let ctx, stream, source, node, running = false, turn = 0;
         const post = (m) => webkit.messageHandlers.dictate.postMessage(m);
-        async function dictateStart() {
+        async function dictateStart(filter) {
           if (running) return;
           running = true;
           const mine = ++turn;
@@ -133,7 +136,7 @@ final class WebCapture: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
           };
           try {
             newStream = await navigator.mediaDevices.getUserMedia({ audio: {
-              channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+              channelCount: 1, echoCancellation: filter, noiseSuppression: filter, autoGainControl: filter } });
             if (mine !== turn) return giveBack();
             newCtx = new AudioContext();
             await newCtx.resume();

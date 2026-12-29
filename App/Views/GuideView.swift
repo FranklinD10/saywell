@@ -5,7 +5,7 @@ struct GuideView: View {
     private let parts: [(symbol: String, title: String, text: String)] = [
         ("mic", "Speak", "Tap the mic, speak, and tap the checkmark. Clean corrects mistakes and takes out the ums. Exact leaves every word as it was heard. Formal, Casual and Shorter change how it sounds. ↶ puts back your exact words."),
         ("paperplane", "Send", "In a game your text lands in the keyboard's own box first. Correct it there, then tap Send."),
-        ("text.badge.star", "Macros", "Tap Macros and pick one. Fill in each blank by typing, speaking or tapping an answer. A serious command is shown once more before it goes out."),
+        ("text.badge.star", "Macros", "Tap Macros and pick one. Fill in each blank by typing, speaking or tapping an answer."),
         ("doc.on.clipboard", "Copy and paste", "Copy takes the whole message, without selecting. Clipboard shows what you copied lately. A pin keeps it there. If a copied text has several commands, each one also gets its own card."),
         ("quote.bubble", "Say it", "End with \"make it formal\", \"make it shorter\", \"use my exact words\" or \"scratch that\". Or start with \"macro\": \"macro greeting\", or \"macro mute, player 12, 30 minutes\"."),
         ("character.book.closed", "It learns from you", "Correct a wrong word before you send, and Saywell remembers it. It also learns the names you use and how you write. Settings, What Saywell learned shows it all. Voice training finds the engine that hears you best."),
