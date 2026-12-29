@@ -39,7 +39,8 @@ public struct SentMessage: Codable, Sendable, Equatable, Identifiable {
         for word in now where !said.contains(word) && !made.contains(word) {
             guard !word.contains(where: \.isNumber), gone.contains(where: { SoundAlike.score($0, word) >= 0.6 }) else { return false }
         }
-        return Double(MessageMemory.shared(made, now)) >= 0.6 * Double(made.count)
+        let kept = made.count { word in now.contains(word) || now.contains { SoundAlike.score($0, word) >= 0.6 } }
+        return Double(kept) >= 0.6 * Double(made.count)
     }
 }
 
