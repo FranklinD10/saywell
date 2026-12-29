@@ -29,6 +29,7 @@
             // Every test starts without a message, a macro or a copied text of the one before.
             try? DictateLink.place.writeUnsent(.init(box: BoxText(), gone: nil, at: .distantPast))
             try? DictateLink.place.writeMessages(MessageMemory())
+            try? DictateLink.place.writeRecents(RecentMessages())
             try? DictateLink.place.writeVoice(VoiceMemory(), .keyboard)
             MessageShelf.isOn = true
             var clips = Clips()

@@ -76,7 +76,7 @@ final class KeyboardViewController: UIInputViewController {
     private static let unsentLasts: TimeInterval = 3600
 
     /// `sure` shows a command once more before it goes out.
-    private enum OpenPanel { case clips, macros, sure }
+    private enum OpenPanel { case clips, macros, recents, sure }
     /// The page that is open in place of the keys.
     private var openPanel: OpenPanel? {
         didSet {
@@ -139,6 +139,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private let tools = UIStackView()
     private let macroTool = UIButton(type: .custom)
+    private let recentTool = UIButton(type: .custom)
     private let clipTool = UIButton(type: .custom)
     private let copyTool = UIButton(type: .custom)
     private let pasteTool = UIButton(type: .custom)
@@ -1020,7 +1021,10 @@ final class KeyboardViewController: UIInputViewController {
             + (proxy.documentContextAfterInput ?? "").prefix(1500)
         watch?.look(at: box)
         if let done = watch, done.isOver {
-            if done.wasSent, let sent = done.latest { learn(sent: sent) }
+            if done.wasSent, let sent = done.latest {
+                learn(sent: sent)
+                changeRecents { $0.add(sent, wasSent: true, at: .now) }
+            }
             learnFromCorrections()
         }
     }
@@ -1363,6 +1367,7 @@ final class KeyboardViewController: UIInputViewController {
         let whole = box
         let text = box.takeMessage(byLine: needsOneLine)
         learn(sent: text)
+        changeRecents { $0.add(text, wasSent: true, at: .now) }
         gone = box.isEmpty ? whole : BoxText(text)
         forgetTyped()
         mode = .idle
@@ -1394,6 +1399,7 @@ final class KeyboardViewController: UIInputViewController {
         rewriting = nil
         watch = nil
         gone = box
+        if box.blanks.isEmpty { changeRecents { [text = box.text] in $0.add(text, wasSent: false, at: .now) } }
         changeBox { $0 = BoxText() }
         forgetTyped()
         if emojiMode == .off { keyPad.face = .letters }
@@ -1512,6 +1518,11 @@ final class KeyboardViewController: UIInputViewController {
             flash("There is nothing to copy yet.")
             return
         }
+        copy(words)
+    }
+
+    /// Puts a text on the iPad's clipboard and at the top of the list of copied ones.
+    private func copy(_ words: String, note: String = "Copied.") {
         changeClips { $0.add(words, at: .now) }
         guard canReachApp else {
             flash("Copied for this keyboard. For other apps, turn on Allow Full Access.")
@@ -1521,7 +1532,7 @@ final class KeyboardViewController: UIInputViewController {
             let count = await SystemClipboard.write(words)
             self?.clipboardCount = count
         }
-        flash("Copied.")
+        flash(note)
     }
 
     private func pasteText() {
@@ -1621,6 +1632,16 @@ final class KeyboardViewController: UIInputViewController {
         if openPanel == .clips { showPanel() }
     }
 
+    /// The last messages, sent or not.
+    private var recents = RecentMessages()
+
+    private func changeRecents(_ change: (inout RecentMessages) -> Void) {
+        recents = DictateLink.place.readRecents()
+        change(&recents)
+        try? DictateLink.place.writeRecents(recents)
+        if openPanel == .recents { showPanel() }
+    }
+
     /// `answers` are for its blanks, when it was asked for by voice.
     private func use(_ macro: Macro, answers: [String: String] = [:]) {
         openPanel = nil
@@ -1652,7 +1673,12 @@ final class KeyboardViewController: UIInputViewController {
     private func toggle(_ panel: OpenPanel) {
         guard !isBusy else { return }
         // The app may have changed them since.
-        if panel == .macros { macros = MacroShelf.read() } else { clips = DictateLink.place.readClips() }
+        switch panel {
+        case .macros: macros = MacroShelf.read()
+        case .recents: recents = DictateLink.place.readRecents()
+        case .clips, .sure: clips = DictateLink.place.readClips()
+        }
+        asksToClear = false
         openPanel = openPanel == panel ? nil : panel
         guard openPanel == .clips else { return }
         Task { [weak self] in await self?.lookAtTheClipboard(.listing) }
@@ -1671,16 +1697,23 @@ final class KeyboardViewController: UIInputViewController {
             UIDevice.current.playInputClick()
             if self.openPanel == .macros {
                 if let macro = (self.macros.macros + self.oftenSent).first(where: { $0.id == id }) { self.use(macro) }
+            } else if self.openPanel == .recents {
+                if let message = self.recents.messages.first(where: { $0.id == id }) { self.paste(message.text) }
             } else if let clip = self.clips.shown.first(where: { $0.id == id }) {
                 self.changeClips { $0.markPasted(id, at: .now) }
                 self.paste(clip.text)
             }
         }
         cards.onPin = { [weak self] id in
-            self?.changeClips { $0.pin(id) }
+            guard let self else { return }
+            if self.openPanel == .recents {
+                if let message = self.recents.messages.first(where: { $0.id == id }) { self.copy(message.text, note: "Copied. It's under Clipboard now.") }
+            } else {
+                self.changeClips { $0.pin(id) }
+            }
         }
         cards.onDelete = { [weak self] id in
-            self?.changeClips { $0.remove(id) }
+            if self?.openPanel == .recents { self?.changeRecents { $0.remove(id) } } else { self?.changeClips { $0.remove(id) } }
         }
         cards.onAction = { [weak self] in self?.panelAction() }
         fill(keysView, with: cards)
@@ -1701,7 +1734,7 @@ final class KeyboardViewController: UIInputViewController {
             flash("Saved. Name it in Saywell, Settings, Macros.")
         } else if asksToClear {
             asksToClear = false
-            changeClips { $0.clear() }
+            if openPanel == .recents { changeRecents { $0.clear() } } else { changeClips { $0.clear() } }
         } else {
             asksToClear = true
             showPanel()
@@ -1728,6 +1761,12 @@ final class KeyboardViewController: UIInputViewController {
                 title: "Clipboard", cards: shown.map { .init(id: $0.id, text: $0.text, note: Self.note(on: $0), isPinned: $0.isPinned) },
                 empty: canReachApp ? "What you copy is kept here, on this iPad only." : Self.needsAccess,
                 action: shown.allSatisfy(\.isPinned) ? nil : (asksToClear ? "Delete all?" : "Clear"), canChange: true)
+        case .recents:
+            cards.content = .init(
+                title: "Recent",
+                cards: recents.messages.map { .init(id: $0.id, text: $0.text, note: Self.note(on: $0)) },
+                empty: "What you send or clear is kept here for a while, on this iPad only.",
+                action: recents.messages.isEmpty ? nil : (asksToClear ? "Delete all?" : "Clear"), canChange: true, copies: true)
         case .macros:
             let headings = macroHeadings
             let index = macroHeading.flatMap(headings.firstIndex) ?? 0
@@ -1753,6 +1792,12 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private static func note(on message: RecentMessages.Message) -> String {
+        let isToday = Calendar.current.isDateInToday(message.at)
+        let time = message.at.formatted(isToday ? .dateTime.hour().minute() : .dateTime.weekday().hour().minute())
+        return message.wasSent ? "Sent \(time)" : "Not sent, \(time)"
+    }
+
     private static func note(on clip: Clip) -> String {
         let count = clip.commands.count
         return [clip.pasted == nil ? nil : "✓ Pasted", count > 1 ? "\(count) commands, one after the other" : nil]
@@ -1762,7 +1807,7 @@ final class KeyboardViewController: UIInputViewController {
     /// The tools say what they are where there is room for it.
     private func titleTools() {
         let isRoomy = view.bounds.width >= 1000
-        for (button, title) in [(macroTool, "Macros"), (clipTool, "Clipboard")] {
+        for (button, title) in [(macroTool, "Macros"), (recentTool, "Recent"), (clipTool, "Clipboard")] {
             guard (button.configuration?.title != nil) != isRoomy else { continue }
             button.configuration?.attributedTitle = isRoomy
                 ? AttributedString(title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .medium)])) : nil
@@ -2466,12 +2511,13 @@ final class KeyboardViewController: UIInputViewController {
         let isNotice = if case .notice = mode { true } else { false }
         let isCramped = view.bounds.width < 500 && (last != nil || !offered.isEmpty || isNotice)
         macroTool.isHidden = isCramped
+        recentTool.isHidden = isCramped
         clipTool.isHidden = isCramped
         // Next to the box these two have a place of their own.
         copyTool.isHidden = writesHere && isWide
         pasteTool.isHidden = isCramped || (writesHere && isWide)
         boxTool.isHidden = !isWide
-        for (tool, isOn) in [(macroTool, openPanel == .macros), (clipTool, openPanel == .clips), (boxTool, writesHere)] {
+        for (tool, isOn) in [(macroTool, openPanel == .macros), (recentTool, openPanel == .recents), (clipTool, openPanel == .clips), (boxTool, writesHere)] {
             tool.configuration?.baseBackgroundColor = isOn ? KeyPad.accent : .tertiarySystemFill
             tool.configuration?.baseForegroundColor = isOn ? .black : .label
         }
@@ -2751,6 +2797,7 @@ final class KeyboardViewController: UIInputViewController {
         for strip in [toneBar, narrowTones] { strip.onPick = { [weak self] tone in self?.toneTapped(tone) } }
         answerStrip.onPick = { [weak self] index in self?.pickAnswer(index) }
         setUp(tool: macroTool, "text.badge.star", "Macros", "toolMacros") { [weak self] in self?.toggle(.macros) }
+        setUp(tool: recentTool, "clock.arrow.circlepath", "Recent", "toolRecent") { [weak self] in self?.toggle(.recents) }
         setUp(tool: clipTool, "list.clipboard", "Clipboard", "toolClips") { [weak self] in self?.toggle(.clips) }
         setUp(tool: copyTool, "doc.on.doc", "Copy", "toolCopy") { [weak self] in self?.copyText() }
         setUp(tool: pasteTool, "doc.on.clipboard", "Paste", "toolPaste") { [weak self] in self?.pasteText() }

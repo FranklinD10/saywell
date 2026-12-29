@@ -240,6 +240,13 @@ public struct KeyboardLink: Sendable {
     private var clipsURL: URL { directory.appendingPathComponent("clips.json") }
     private var boxURL: URL { directory.appendingPathComponent("box.json") }
 
+    private var recentsURL: URL { directory.appendingPathComponent("recents.json") }
+
+    /// The last messages, to use one again. They are not in the backup: they go away by themselves.
+    public func writeRecents(_ recents: RecentMessages) throws { try write(recents, to: recentsURL) }
+
+    public func readRecents() -> RecentMessages { read(RecentMessages.self, from: recentsURL) ?? RecentMessages() }
+
     private var messagesURL: URL { directory.appendingPathComponent("messages.json") }
 
     /// The messages that were sent, for as long as the user lets Saywell learn from them.

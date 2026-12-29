@@ -956,6 +956,49 @@ final class KeyboardTests: XCTestCase {
         picture("say-2-blank")
     }
 
+    /// What was sent or cleared can be used again, and copied to keep it.
+    func testRecentMessages() {
+        let app = launch(["-game"])
+        let (chat, sent) = (app.staticTexts["gameChat"], app.staticTexts["gameSent"])
+        XCTAssertTrue(chat.waitForExistence(timeout: 20))
+        showSaywell(app)
+        biggest(app)
+        func write(_ first: String, _ second: String) {
+            for letter in first { press(String(letter), in: app) }
+            press("space", in: app)
+            for letter in second { press(String(letter), in: app) }
+        }
+        let cards = app.staticTexts.matching(identifier: "cardText")
+        func card(_ text: String) -> XCUIElement { cards.matching(NSPredicate(format: "label ==[c] %@", text)).firstMatch }
+
+        write("on", "it")
+        app.buttons["boxMain"].tap()
+        expect("the message sent") { sent.label.lowercased().contains("[on it]") }
+        RunLoop.current.run(until: Date.now + 1)
+        write("not", "yet")
+        app.buttons["boxClear"].tap()
+        expect("an empty box") { self.shown(app).isEmpty }
+
+        app.buttons["toolRecent"].tap()
+        expect("both messages") { cards.count == 2 && card("on it").exists && card("not yet").exists }
+        picture("recent-1-list")
+        app.buttons.matching(identifier: "cardCopy").element(boundBy: 0).tap()
+        app.buttons["toolClips"].tap()
+        expect("the copied one under Clipboard") { card("not yet").exists && !card("on it").exists }
+        app.buttons["toolRecent"].tap()
+        expect("the list again") { card("on it").exists }
+        card("on it").tap()
+        expect("the message in the box again") { self.shown(app).lowercased() == "on it" }
+        picture("recent-2-again")
+        app.buttons["boxMain"].tap()
+        expect("the message sent again") { sent.label.lowercased().components(separatedBy: "on it").count == 3 }
+        app.buttons["toolRecent"].tap()
+        expect("the same one only once") { cards.count == 2 }
+        app.buttons["panelAction"].tap()
+        app.buttons["panelAction"].tap()
+        expect("an empty list") { cards.count == 0 }
+    }
+
     /// Fetches the open speech engine and has it read a sentence, in the app and then inside the
     /// keyboard. It needs the internet and some minutes, so it only runs when it is asked for.
     func testOpenEngine() {

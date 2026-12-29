@@ -26,6 +26,8 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         var action: String?
         /// Whether a card can be pinned and deleted here.
         var canChange = false
+        /// A button to copy it, in place of the pin.
+        var copies = false
     }
 
     struct Page: Equatable {
@@ -131,7 +133,7 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         close.setTitle(content.close, for: .normal)
         action.setTitle(content.action, for: .normal)
         action.isHidden = content.action == nil
-        guard content.cards != before.cards || content.canChange != before.canChange else { return }
+        guard content.cards != before.cards || content.canChange != before.canChange || content.copies != before.copies else { return }
         grid.reloadData()
         if content.group != before.group || content.title != before.title { grid.setContentOffset(.zero, animated: false) }
     }
@@ -162,7 +164,7 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         let cell = grid.dequeueReusableCell(withReuseIdentifier: "card", for: index)
         guard let cell = cell as? CardCell else { return cell }
         let card = content.cards[index.item]
-        cell.show(card, canChange: content.canChange)
+        cell.show(card, canChange: content.canChange, copies: content.copies)
         cell.onPin = { [weak self] in self?.onPin(card.id) }
         cell.onDelete = { [weak self] in self?.onDelete(card.id) }
         return cell
@@ -240,7 +242,7 @@ private final class CardCell: UICollectionViewCell {
         UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15))
     }
 
-    func show(_ card: CardPanel.Card, canChange: Bool) {
+    func show(_ card: CardPanel.Card, canChange: Bool, copies: Bool) {
         title.text = card.title
         title.isHidden = card.title.isEmpty
         // Only its beginning can be seen, and laying out a long text takes time.
@@ -252,9 +254,10 @@ private final class CardCell: UICollectionViewCell {
         note.isHidden = card.note.isEmpty
         pin.isHidden = !canChange
         trash.isHidden = !canChange
-        pin.setImage(Self.symbol(card.isPinned ? "pin.fill" : "pin"), for: .normal)
+        pin.setImage(Self.symbol(copies ? "doc.on.doc" : (card.isPinned ? "pin.fill" : "pin")), for: .normal)
+        pin.accessibilityIdentifier = copies ? "cardCopy" : "cardPin"
         pin.tintColor = card.isPinned ? KeyPad.accent : .secondaryLabel
-        pin.accessibilityLabel = card.isPinned ? "Unpin" : "Pin"
+        pin.accessibilityLabel = copies ? "Copy" : (card.isPinned ? "Unpin" : "Pin")
     }
 
     override var isHighlighted: Bool { didSet { contentView.alpha = isHighlighted ? 0.55 : 1 } }
