@@ -46,11 +46,21 @@ public struct PersonalDictionary: Codable, Sendable, Equatable {
                 .map { NSRegularExpression.escapedPattern(for: String($0)) }
             let pattern = "(?<![\\p{L}\\p{N}])" + words.joined(separator: "\\s+") + "(?![\\p{L}\\p{N}])"
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
-            result = regex.stringByReplacingMatches(
-                in: result, range: NSRange(result.startIndex..., in: result),
-                withTemplate: NSRegularExpression.escapedTemplate(for: rule.term))
+            for match in regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+                guard let range = Range(match.range, in: result) else { continue }
+                result.replaceSubrange(range, with: Self.written(rule.term, at: range, in: result))
+            }
         }
         return result
+    }
+
+    /// The term as it belongs there: an ordinary word such as "faction" keeps the capital it was heard
+    /// with where a sentence starts.
+    private static func written(_ term: String, at range: Range<String.Index>, in text: String) -> String {
+        guard term == term.lowercased(), text[range.lowerBound].isUppercase else { return term }
+        let before = text[..<range.lowerBound].last { !$0.isWhitespace || $0.isNewline }
+        guard before.map({ $0.isNewline || ".!?…".contains($0) }) ?? true else { return term }
+        return term.prefix(1).uppercased() + term.dropFirst()
     }
 }
 

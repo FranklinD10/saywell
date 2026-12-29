@@ -16,6 +16,9 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         var cards: [Card] = []
         /// Shown while there are none.
         var empty = ""
+        /// Something to read, in place of the cards.
+        var page: Page?
+        var close = "ABC"
         /// The headings to choose from, in place of the title.
         var groups: [String] = []
         var group = 0
@@ -23,6 +26,11 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         var action: String?
         /// Whether a card can be pinned and deleted here.
         var canChange = false
+    }
+
+    struct Page: Equatable {
+        var lines: [String]
+        var note: String
     }
 
     var content = Content() { didSet { if content != oldValue { show(before: oldValue) } } }
@@ -37,6 +45,7 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private let grid: UICollectionView
     private let title = UILabel()
     private let empty = UILabel()
+    private let page = UILabel()
     private let groups = ChipStrip()
     private let close = UIButton(type: .system)
     private let action = UIButton(type: .system)
@@ -62,7 +71,8 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         empty.textColor = .secondaryLabel
         empty.textAlignment = .center
         empty.numberOfLines = 0
-        close.setTitle("ABC", for: .normal)
+        page.numberOfLines = 0
+        page.accessibilityIdentifier = "panelText"
         close.accessibilityIdentifier = "panelClose"
         close.addAction(UIAction { [weak self] _ in self?.onClose() }, for: .touchUpInside)
         action.accessibilityIdentifier = "panelAction"
@@ -79,13 +89,15 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         top.spacing = 14
         top.isLayoutMarginsRelativeArrangement = true
         top.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)
-        for view in [top, grid, empty] as [UIView] {
+        for view in [top, grid, empty, page] as [UIView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         // Just under required, as the keyboard has no height at all for a moment when it opens.
         let bottom = grid.bottomAnchor.constraint(equalTo: bottomAnchor)
         bottom.priority = UILayoutPriority(999)
+        let pageBottom = page.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6)
+        pageBottom.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             top.leadingAnchor.constraint(equalTo: leadingAnchor),
             top.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -98,6 +110,10 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             empty.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 40),
             empty.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -40),
             empty.centerYAnchor.constraint(equalTo: grid.centerYAnchor),
+            page.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            page.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+            page.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 6),
+            pageBottom,
         ])
     }
 
@@ -109,12 +125,30 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         groups.isHidden = content.groups.isEmpty
         groups.show(content.groups, picked: content.group)
         empty.text = content.empty
-        empty.isHidden = !content.cards.isEmpty
+        empty.isHidden = !content.cards.isEmpty || content.page != nil
+        page.attributedText = content.page.map(Self.words)
+        page.isHidden = content.page == nil
+        close.setTitle(content.close, for: .normal)
         action.setTitle(content.action, for: .normal)
         action.isHidden = content.action == nil
         guard content.cards != before.cards || content.canChange != before.canChange else { return }
         grid.reloadData()
         if content.group != before.group || content.title != before.title { grid.setContentOffset(.zero, animated: false) }
+    }
+
+    /// The commands large, and below them what to check.
+    private static func words(_ page: Page) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.paragraphSpacing = 6
+        let words = NSMutableAttributedString(
+            string: page.lines.joined(separator: "\n"),
+            attributes: [.font: UIFont.systemFont(ofSize: 18, weight: .semibold), .foregroundColor: UIColor.label, .paragraphStyle: style])
+        if !page.note.isEmpty {
+            words.append(NSAttributedString(
+                string: "\n" + page.note,
+                attributes: [.font: UIFont.systemFont(ofSize: 16), .foregroundColor: UIColor.label, .paragraphStyle: style]))
+        }
+        return words
     }
 
     override func layoutSubviews() {

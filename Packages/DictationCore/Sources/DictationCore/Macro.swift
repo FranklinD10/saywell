@@ -11,11 +11,12 @@ public struct Macro: Codable, Equatable, Identifiable, Sendable {
     public var group: String
     /// What to know before using it, such as what has to be checked. Shown on its card.
     public var note: String?
-    /// Send wants a second tap before its command goes out. For what can't easily be undone.
+    /// Its commands are shown once more, with the note, and want a second tap before they go out. For
+    /// what can't easily be undone.
     public var asksFirst: Bool?
 
     public static let longestName = 40
-    public static let longestNote = 200
+    public static let longestNote = 400
     public static let longest = 4000
 
     public init(id: UUID = UUID(), name: String = "", text: String = "", group: String = "", note: String? = nil, asksFirst: Bool? = nil) {

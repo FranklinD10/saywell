@@ -160,7 +160,7 @@ private struct MacroEditor: View {
                     Text(
                         macro.commands.isEmpty
                             ? "The note is shown on its card. You can leave this empty."
-                            : "The note is shown on its card. With Ask before sending, the keyboard wants a second tap on Send."
+                            : "The note is shown on its card. With Ask before sending, the keyboard shows the whole command and the note once more, and wants a second tap."
                     )
                 }
             }

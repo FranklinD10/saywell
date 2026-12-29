@@ -60,4 +60,14 @@ import Testing
         try store.save(dictionary)
         #expect(store.load() == dictionary)
     }
+
+    @Test func anOrdinaryWordKeepsTheCapitalOfItsSentence() {
+        let own = PersonalDictionary(entries: [
+            DictionaryEntry(term: "faction", heardAs: ["fraction"]), DictionaryEntry(term: "npm"), DictionaryEntry(term: "iPhone", heardAs: ["I phone"]),
+        ])
+        #expect(own.apply(to: "Fraction leaders only. Faction chat is open! ask your Fraction leader") == "Faction leaders only. Faction chat is open! ask your faction leader")
+        #expect(own.apply(to: "use NPM here") == "use npm here")
+        #expect(own.apply(to: "I phone it is. I phone") == "iPhone it is. iPhone")
+        #expect(own.apply(to: "first\nFaction") == "first\nFaction")
+    }
 }

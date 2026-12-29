@@ -409,15 +409,36 @@ final class KeyboardTests: XCTestCase {
         app.buttons["17"].tap()
         app.buttons["boxMain"].tap()
         expect("a question first") { app.buttons["boxMain"].label == "Sure?" }
+        let page = app.staticTexts["panelText"]
+        expect("the command and its note to read") { page.exists && page.label.contains("/reset 17") && page.label.contains("Check the ID first.") }
         picture("macro-5-sure")
+        app.buttons["panelClose"].tap()
+        expect("the question taken back") { app.buttons["boxMain"].label == "Send" && !page.exists }
         press("space", in: app)
-        expect("the question taken back") { app.buttons["boxMain"].label == "Send" }
         app.buttons["boxMain"].tap()
         expect("the question again") { app.buttons["boxMain"].label == "Sure?" }
         XCTAssertFalse(sent.label.contains("/reset"), "It went out at the first tap")
         RunLoop.current.run(until: Date.now + 1)
         app.buttons["boxMain"].tap()
         expect("the command sent after the second tap") { sent.label.contains("[/reset 17]") }
+
+        // Two that belong together are asked about once.
+        macros.tap()
+        app.staticTexts["Twice"].tap()
+        XCTAssertTrue(app.buttons["17"].waitForExistence(timeout: 5), "The last ID isn't offered for the pair")
+        app.buttons["17"].tap()
+        app.buttons["boxMain"].tap()
+        expect("both commands to read") { page.exists && page.label.contains("/once 17") && page.label.contains("/twice 17") }
+        picture("macro-6-pair")
+        XCTAssertFalse(sent.label.contains("/once"), "The pair went out at the first tap")
+        RunLoop.current.run(until: Date.now + 1)
+        app.buttons["panelAction"].tap()
+        expect("the first of the pair sent") { sent.label.contains("[/once 17]") && self.shown(app) == "/twice 17" }
+        XCTAssertFalse(sent.label.contains("/twice"), "The pair went out at once")
+        RunLoop.current.run(until: Date.now + 0.8)
+        XCTAssertEqual(app.buttons["boxMain"].label, "Send")
+        app.buttons["boxMain"].tap()
+        expect("the second of the pair sent") { sent.label.contains("[/twice 17]") && self.shown(app).isEmpty }
 
         // A message can become a macro.
         for letter in ["o", "k"] { press(letter, in: app) }

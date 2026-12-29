@@ -42,6 +42,7 @@
             Macro(name: "Check", text: "/check {player ID}", group: "Commands"),
             Macro(name: "Both", text: "/first {player ID}\n/second {player ID}", group: "Commands"),
             Macro(name: "Reset", text: "/reset {player ID}", group: "Commands", note: "Check the ID first.", asksFirst: true),
+            Macro(name: "Twice", text: "/once {player ID}\n/twice {player ID}", group: "Commands", note: "Both go together.", asksFirst: true),
         ]
 
         /// Fetches the open engine and has it read the sentence the script put in the shared folder.

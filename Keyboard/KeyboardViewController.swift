@@ -75,9 +75,19 @@ final class KeyboardViewController: UIInputViewController {
     private static var unsent: KeyboardLink.Unsent?
     private static let unsentLasts: TimeInterval = 3600
 
-    private enum OpenPanel { case clips, macros }
+    /// `sure` shows a command once more before it goes out.
+    private enum OpenPanel { case clips, macros, sure }
     /// The page that is open in place of the keys.
-    private var openPanel: OpenPanel? { didSet { if openPanel != oldValue { showPanel() } } }
+    private var openPanel: OpenPanel? {
+        didSet {
+            guard openPanel != oldValue else { return }
+            if oldValue == .sure {
+                asked = nil
+                if case .notice = mode { mode = .idle }
+            }
+            showPanel()
+        }
+    }
     private var hasCards = false
     private lazy var cards: CardPanel = {
         hasCards = true
@@ -105,7 +115,18 @@ final class KeyboardViewController: UIInputViewController {
     private var isSending = false { didSet { if isSending != oldValue { render() } } }
     /// When the user was asked whether the command in the box should really go out. Changing the message
     /// takes the question back.
-    private var asked: Date? { didSet { if (asked == nil) != (oldValue == nil) { showBox() } } }
+    private var asked: Date? {
+        didSet {
+            guard (asked == nil) != (oldValue == nil) else { return }
+            if asked == nil, openPanel == .sure { openPanel = nil }
+            showBox()
+        }
+    }
+    /// What stood below a command the user agreed to. It was shown together with it, so it goes out
+    /// without another question, as long as nothing in it changes.
+    private var approved: String?
+    /// The macro the message in the box was made from.
+    private var used: Macro?
     /// Whether iOS lets the keyboard read what other apps copied without asking the user each time.
     private var readsFreely = UserDefaults.standard.bool(forKey: "readsFreely")
     private var readingClipboard: Task<String?, Never>?
@@ -1140,7 +1161,8 @@ final class KeyboardViewController: UIInputViewController {
     private func changeBox(_ change: (inout BoxText) -> Void) {
         let (hadText, before) = (!box.isEmpty, box.text)
         change(&box)
-        if box.text != before { asked = nil }
+        if box.text != before { (asked, approved) = (nil, nil) }
+        if box.isEmpty { used = nil }
         if hadText, box.isEmpty { emptiedAt = .now }
         for answer in box.takeAnswers() { remember(answer) }
         showBox()
@@ -1154,6 +1176,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// The cursor was moved, or something was selected, with a finger on the box.
     private func touched(_ change: (inout BoxText) -> Void) {
+        asked = nil
         typing.forgetCorrection()
         typing.forgetSwipe()
         lastKeyWasSpace = false
@@ -1230,14 +1253,20 @@ final class KeyboardViewController: UIInputViewController {
     /// the first.
     private func isSure() -> Bool {
         var rest = box
-        guard let command = MacroShelf.read().asksFirst(before: rest.takeMessage(byLine: needsOneLine)) else { return true }
-        if let asked, Date.now.timeIntervalSince(asked) > 0.6 {
-            self.asked = nil
-            return true
+        let command = MacroShelf.read().asksFirst(before: rest.takeMessage(byLine: needsOneLine))
+        if let command, box.text != approved {
+            guard let since = asked, Date.now.timeIntervalSince(since) > 0.6 else {
+                if asked == nil {
+                    asked = .now
+                    openPanel = .sure
+                }
+                mode = .notice("Tap again to send \(command).")
+                return false
+            }
+            asked = nil
         }
-        if asked == nil { asked = .now }
-        mode = .notice("Tap again to send \(command).")
-        return false
+        approved = command == nil || rest.isEmpty ? nil : rest.text
+        return true
     }
 
     /// Types the message into the app, and presses Return there if it is to be sent.
@@ -1252,7 +1281,7 @@ final class KeyboardViewController: UIInputViewController {
         mode = .idle
         typeInApp(text)
         if emojiMode == .off { keyPad.face = .letters }
-        if box.isEmpty { isBorrowed = false }
+        if box.isEmpty { (isBorrowed, used) = (false, nil) }
         lookAtTheApp()
         updateTyping()
         if !box.isEmpty { flash("The next command is ready.") }
@@ -1482,6 +1511,7 @@ final class KeyboardViewController: UIInputViewController {
         if writesHere {
             if BoxText(text).isCommand, !box.isEmpty { gone = box }
             changeBox { $0.put(macro) }
+            used = macro
             showKeysForBlank()
         } else {
             type(text)
@@ -1529,7 +1559,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Clear for the copied texts, and saving the message for the macros.
     private func panelAction() {
-        if openPanel == .macros {
+        if openPanel == .sure {
+            putBoxIn(sends: true)
+        } else if openPanel == .macros {
             // The message becomes a macro. The app is the place to name it.
             guard let macro = Macro(text: box.text).ready else { return }
             macros = MacroShelf.read()
@@ -1554,6 +1586,12 @@ final class KeyboardViewController: UIInputViewController {
         }
         emojiMode = .off
         switch openPanel {
+        case .sure:
+            let lines = box.text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            let macro = used.flatMap { used in used.commands.contains { lines.first?.lowercased().hasPrefix($0 + " ") == true } ? used : nil }
+            cards.content = .init(
+                title: "Check before you send" + (macro.map { ": \($0.name)" } ?? ""),
+                page: .init(lines: lines, note: macro?.note ?? ""), close: "Go back", action: "Yes, send")
         case .clips:
             let shown = clips.shown
             cards.content = .init(

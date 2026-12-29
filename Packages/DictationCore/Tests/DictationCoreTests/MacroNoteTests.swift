@@ -30,6 +30,7 @@ import Testing
     @Test func aNoteIsTidied() {
         #expect(Macro(text: "Hi", note: " Check\nthe ID. ").ready?.note == "Check the ID.")
         #expect(Macro(text: "Hi", note: "  ").ready?.note == nil)
+        #expect(Macro(text: "Hi", note: String(repeating: "a", count: 900)).ready?.note?.count == Macro.longestNote)
     }
 
     @Test func macrosFromBeforeStillOpen() throws {
