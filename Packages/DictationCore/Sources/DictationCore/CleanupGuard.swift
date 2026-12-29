@@ -67,7 +67,7 @@ public enum CleanupGuard {
 
         // New content words: none allowed in a short message, one per ten in a long one.
         let rawContent = TextStats.contentWords(raw)
-        if addedContentWords(raw: raw, cleaned: cleaned) > rawContent.count / 10 {
+        if addedContentWords(raw: raw, cleaned: cleaned) - misheard(raw: raw, cleaned: cleaned) > rawContent.count / 10 {
             return .reject(.addedContent)
         }
 
@@ -140,6 +140,22 @@ public enum CleanupGuard {
             }
         }
         return added
+    }
+
+    /// Words put in place of one that sounds the same: "wait" for "weight". One in ten, and one in a short message.
+    static func misheard(raw: String, cleaned: String) -> Int {
+        var (lost, new) = (TextStats.contentWords(raw), [String]())
+        for word in TextStats.contentWords(cleaned) {
+            if let index = lost.firstIndex(of: word) { lost.remove(at: index) } else { new.append(word) }
+        }
+        let most = max(1, TextStats.contentWords(raw).count / 10)
+        var found = 0
+        for word in new where !word.contains(where: \.isNumber) && !TextStats.negations.contains(word) {
+            guard let index = lost.firstIndex(where: { !$0.contains(where: \.isNumber) && SoundAlike.score($0, word) >= 0.8 }) else { continue }
+            lost.remove(at: index)
+            found += 1
+        }
+        return min(found, most)
     }
 
     /// Lines that start like a list item: "1.", "2)", "-" or "•".

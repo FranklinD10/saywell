@@ -58,8 +58,11 @@ enum OpenSpeech {
     }
 
     static func transcribe(fileAt url: URL) async throws -> String {
-        try await transcribe(AudioConverter().resampleAudioFile(url))
+        try await transcribe(samples(of: url))
     }
+
+    /// The sound of a file, 16,000 samples a second.
+    static func samples(of url: URL) throws -> [Float] { try AudioConverter().resampleAudioFile(url) }
 
     /// The engine while it is loaded.
     private actor Holder {

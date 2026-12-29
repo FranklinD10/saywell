@@ -5,7 +5,7 @@ import Testing
 
 @Suite struct ToneTests {
     @Test func onlyCleanNeedsNoRewrite() {
-        #expect(Tone.allCases.filter { $0.style == nil } == [.clean])
+        #expect(Tone.allCases.filter { $0.style == nil } == [.clean, .exact])
         #expect(Tone.formal.working == "Making it formal")
         #expect(Tone.clean.working == "Tidying up")
     }

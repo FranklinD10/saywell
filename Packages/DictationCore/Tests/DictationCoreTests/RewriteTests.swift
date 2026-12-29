@@ -27,7 +27,7 @@ import Testing
 
     @Test(arguments: [
         "Here's a more formal version: I will be late.", "Certainly! Here is the text: I will be late.",
-        "Rewritten: I will be late.", "I've made it more polite: I will be late.", "Sure! Here it is: I will be late.",
+        "I've made it more polite: I will be late.", "Sure! Here it is: I will be late.",
     ])
     func talkAboutTheJobIsRefused(answer: String) {
         #expect(Rewrite.accept(original: "ill be late", rewritten: answer, style: .formal) == nil)

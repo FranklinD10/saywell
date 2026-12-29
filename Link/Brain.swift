@@ -93,7 +93,7 @@ enum GeminiKey {
     }
 }
 
-/// Asks Gemini. Only text is ever sent, never a recording, and nothing is kept on the device.
+/// Asks Gemini to change a text. Nothing is kept on the device.
 final class GeminiClient: Cleaner {
     let name = "gemini"
     private let key: String
@@ -128,6 +128,14 @@ final class GeminiClient: Cleaner {
     }
 
     private func ask(_ instructions: String, _ text: String) async throws -> String {
+        do {
+            return try await ask(model, instructions, text)
+        } catch let problem as Gemini.Problem where model != Gemini.quickModel && problem.isAboutTheModel {
+            return try await ask(Gemini.quickModel, instructions, text)
+        }
+    }
+
+    private func ask(_ model: String, _ instructions: String, _ text: String) async throws -> String {
         let request = try Gemini.request(key: key, model: model, instructions: instructions, text: text)
         let (data, response) = try await Self.session.data(for: request)
         return try Gemini.read(data, status: (response as? HTTPURLResponse)?.statusCode ?? 0)

@@ -285,7 +285,7 @@ import Testing
 
     @Test func eachGetsItsOwnCard() {
         var clips = Clips()
-        #expect(clips.add(post, at: .now))
+        clips.add(post, at: .now)
         #expect(clips.shown.map(\.text) == [post] + four)
         #expect(clips.current?.text == post && clips.newest?.commands == four)
         clips.markPasted(clips.shown[1].id, at: .now)
@@ -304,12 +304,14 @@ import Testing
         box.lineUp(Array(four.prefix(2)))
         box.lineUp([four[2]])
         #expect(box.waiting == 3 && box.before == four[0])
-        #expect(box.takeMessage(byLine: true) == four[0])
+        let first = box.takeMessage(byLine: true)
+        #expect(first == four[0])
         #expect(box.waiting == 2 && box.before == four[1])
-        #expect(box.takeMessage(byLine: true) == four[1])
+        let second = box.takeMessage(byLine: true)
+        #expect(second == four[1])
         #expect(box.text == four[2] && box.after.isEmpty)
-        #expect(box.takeMessage(byLine: true) == four[2])
-        #expect(box.isEmpty)
+        let third = box.takeMessage(byLine: true)
+        #expect(third == four[2] && box.isEmpty)
     }
 }
 

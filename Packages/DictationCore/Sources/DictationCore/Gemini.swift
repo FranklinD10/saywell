@@ -3,11 +3,25 @@ import Foundation
 /// Google's Gemini, for people who would rather use it than the model on the device. This is
 /// only what to send and how to read the answer; the app and the keyboard do the sending.
 public enum Gemini {
-    public static let defaultModel = "gemini-3.5-flash-lite"
+    /// Thinks for a moment, and is still quick.
+    public static let defaultModel = "gemini-3.8-flash"
+    /// Answers at once, and takes over when the other one can't.
+    public static let quickModel = "gemini-3.5-flash-lite"
+    /// Turns a recording into text.
+    public static let hearingModel = "gemini-transcribe-1"
 
     public enum Problem: Error, Sendable, Equatable {
         case badKey, limitReached, unknownModel, declined, noAnswer
         case server(Int)
+
+        /// Another model may still answer: each has a free limit of its own.
+        public var isAboutTheModel: Bool {
+            switch self {
+            case .limitReached, .unknownModel: true
+            case .server(let code): code >= 500
+            default: false
+            }
+        }
 
         public var message: String {
             switch self {
@@ -48,6 +62,16 @@ public enum Gemini {
     private struct Question: Encodable {
         let system_instruction: Content
         let contents: [Content]
+        let generationConfig: Settings?
+    }
+    private struct Settings: Encodable {
+        struct Thinking: Encodable { let thinkingLevel: String }
+        let thinkingConfig: Thinking
+    }
+    /// As little thinking as the model allows: a short message needs no more. nil for one that sets it
+    /// some other way, or hardly thinks by itself.
+    private static func settings(for model: String) -> Settings? {
+        model.hasPrefix("gemini-3") && !model.contains("lite") ? Settings(thinkingConfig: .init(thinkingLevel: "low")) : nil
     }
     private struct Answer: Decodable {
         struct Candidate: Decodable {
@@ -70,7 +94,7 @@ public enum Gemini {
         request.httpBody = try JSONEncoder().encode(
             Question(
                 system_instruction: Content(parts: [Part(text: instructions)]),
-                contents: [Content(role: "user", parts: [Part(text: text)])]))
+                contents: [Content(role: "user", parts: [Part(text: text)])], generationConfig: settings(for: tidyModel(model))))
         return request
     }
 
@@ -86,15 +110,7 @@ public enum Gemini {
 
     /// The text Gemini answered with.
     public static func read(_ data: Data, status: Int) throws -> String {
-        switch status {
-        case 200: break
-        // A wrong key comes back as a plain "bad request" that names the key.
-        case 400: throw String(decoding: data, as: UTF8.self).contains("API_KEY_INVALID") ? Problem.badKey : .server(400)
-        case 401, 403: throw Problem.badKey
-        case 404: throw Problem.unknownModel
-        case 429: throw Problem.limitReached
-        default: throw Problem.server(status)
-        }
+        try check(data, status: status)
         guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw Problem.noAnswer }
         if answer.promptFeedback?.blockReason != nil { throw Problem.declined }
         let first = answer.candidates?.first
@@ -105,6 +121,84 @@ public enum Gemini {
         }
         // An answer cut off half way must not replace the whole text.
         if first?.finishReason == "MAX_TOKENS" { throw Problem.noAnswer }
+        return text
+    }
+
+    private static func check(_ data: Data, status: Int) throws {
+        switch status {
+        case 200: return
+        // A wrong key comes back as a plain "bad request" that names the key.
+        case 400: throw String(decoding: data, as: UTF8.self).contains("API_KEY_INVALID") ? Problem.badKey : .server(400)
+        case 401, 403: throw Problem.badKey
+        case 404: throw Problem.unknownModel
+        case 429: throw Problem.limitReached
+        default: throw Problem.server(status)
+        }
+    }
+
+    // MARK: Speech
+
+    private struct Recording: Encodable {
+        struct Sound: Encodable {
+            let type = "audio"
+            let data: String
+            let mime_type = "audio/wav"
+        }
+        struct Settings: Encodable {
+            struct Hearing: Encodable {
+                let language_codes: [String]
+                let custom_vocabulary: [String]?
+            }
+            let transcription_config: Hearing
+        }
+        let model: String
+        let input: [Sound]
+        let store: Bool?
+        let generation_config: Settings?
+    }
+
+    /// Sends a recording, as a WAV file, with the words to expect in it. `isPlain` leaves out everything
+    /// that isn't needed, for when Google doesn't accept the full question.
+    public static func hearing(key: String, sound: Data, words: [String], isPlain: Bool = false) throws -> URLRequest {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions") else { throw Problem.unknownModel }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        let words = Array(words.filter { !$0.isEmpty && $0.count <= 60 }.prefix(500))
+        let settings = Recording.Settings(
+            transcription_config: .init(language_codes: ["en-US"], custom_vocabulary: words.isEmpty ? nil : words))
+        request.httpBody = try JSONEncoder().encode(
+            Recording(
+                model: hearingModel, input: [.init(data: sound.base64EncodedString())],
+                // Google keeps a question for later ones, unless it is told not to.
+                store: isPlain ? nil : false, generation_config: isPlain ? nil : settings))
+        return request
+    }
+
+    private struct Heard: Decodable {
+        struct Piece: Decodable { var text: String? }
+        struct Step: Decodable {
+            var type: String?
+            var content: [Piece]
+            private enum Keys: String, CodingKey { case type, content }
+            init(from decoder: any Decoder) throws {
+                let values = try decoder.container(keyedBy: Keys.self)
+                type = try? values.decode(String.self, forKey: .type)
+                content = (try? values.decode([Piece].self, forKey: .content)) ?? []
+            }
+        }
+        var steps: [Step]?
+        var output_text: String?
+    }
+
+    /// The words Google heard.
+    public static func readHeard(_ data: Data, status: Int) throws -> String {
+        try check(data, status: status)
+        guard let heard = try? JSONDecoder().decode(Heard.self, from: data) else { throw Problem.noAnswer }
+        let pieces = (heard.steps ?? []).filter { $0.type == nil || $0.type == "model_output" }.flatMap(\.content).compactMap(\.text)
+        let text = (pieces.isEmpty ? heard.output_text ?? "" : pieces.joined()).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw Problem.noAnswer }
         return text
     }
 }

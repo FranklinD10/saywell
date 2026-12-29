@@ -4,16 +4,19 @@ import Foundation
 public enum Tone: Hashable, Sendable {
     /// Tidied only: the speaker's own words.
     case clean
+    /// Just as it was heard. No AI and no rules touch it.
+    case exact
     case formal, casual, shorter
     case own(OwnTone)
 
     /// The ones that are always there.
-    public static let allCases: [Tone] = [.clean, .formal, .casual, .shorter]
+    public static let allCases: [Tone] = [.clean, .exact, .formal, .casual, .shorter]
 
     /// What a pick is remembered by.
     public var key: String {
         switch self {
         case .clean: "clean"
+        case .exact: "exact"
         case .formal: "formal"
         case .casual: "casual"
         case .shorter: "shorter"
@@ -30,6 +33,7 @@ public enum Tone: Hashable, Sendable {
     public var title: String {
         switch self {
         case .clean: "Clean"
+        case .exact: "Exact"
         case .formal: "Formal"
         case .casual: "Casual"
         case .shorter: "Shorter"
@@ -40,7 +44,7 @@ public enum Tone: Hashable, Sendable {
     /// The rewrite that makes text read this way. nil when tidying it is enough.
     public var style: Rewrite.Style? {
         switch self {
-        case .clean: nil
+        case .clean, .exact: nil
         case .formal: .formal
         case .casual: .casual
         case .shorter: .shorter

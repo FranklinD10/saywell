@@ -26,7 +26,7 @@ struct SettingsPageView: View {
         case .dictionary: DictionaryView(model: model)
         case .tones: TonesView()
         case .macros: MacrosView()
-        case .brain: BrainView()
+        case .brain: BrainView(voice: model.voice)
         case .checks: ChecksView()
         case .keep: KeepView(model: model)
         case .guide: GuideView()
@@ -93,10 +93,10 @@ struct SettingsView: View {
 
             Section {
                 pageLink(.brain) {
-                    settingRow("sparkles", "AI for tidying and tones", value: brain == Brain.gemini.rawValue ? "Gemini" : "Apple")
+                    settingRow("sparkles", "AI and online dictation", value: brain == Brain.gemini.rawValue ? "Gemini" : "Apple")
                 }
             } footer: {
-                Text("Apple's AI works on this iPad without internet. Gemini is optional and works online.")
+                Text("Everything works on this iPad without internet. Gemini is optional and online, for the AI, for the dictation or for both.")
             }
 
             Section {

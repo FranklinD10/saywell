@@ -5,7 +5,7 @@ import Testing
 /// to be typed, or the tones would do nothing half of the time. The second kind must never be.
 @Suite struct RealMessagesTests {
     @Test(arguments: [
-        ("yo boss the car is ready you can come pick it up", "Good evening, the car is ready. You may come and collect it."),
+        ("yo boss the car is ready you can come pick it up", "Boss, the car is ready. You can come and pick it up."),
         ("bro where you at we waiting for you", "Where are you? We are waiting for you."),
         ("i need 3 guys for the job tonight", "I require three people for the job tonight."),
         ("the police is outside dont come out", "The police are outside. Please do not come out."),

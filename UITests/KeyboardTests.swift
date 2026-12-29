@@ -156,13 +156,19 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(app.switches["In games"].waitForExistence(timeout: 10), "Settings didn't open")
         picture("app-0-settings")
         let gemini = app.descendants(matching: .any)["Gemini, online"].firstMatch
-        open("AI for tidying and tones", in: app, showing: gemini)
+        open("AI and online dictation", in: app, showing: gemini)
         gemini.tap()
         let box = app.secureTextFields.firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 10), "No box for the key")
         picture("app-2-gemini")
         app.descendants(matching: .any)["Apple, on this iPad"].firstMatch.tap()
         XCTAssertTrue(box.waitForNonExistence(timeout: 10), "The key box stayed after going back to Apple")
+        let online = app.switches["listensOnline"].firstMatch
+        if online.switches.firstMatch.exists { online.switches.firstMatch.tap() } else { online.tap() }
+        XCTAssertTrue(box.waitForExistence(timeout: 10), "Online dictation doesn't ask for the key")
+        picture("app-2-online")
+        if online.switches.firstMatch.exists { online.switches.firstMatch.tap() } else { online.tap() }
+        XCTAssertTrue(box.waitForNonExistence(timeout: 10), "The key box stayed after turning it off")
 
         let back = app.navigationBars.buttons.firstMatch
         if back.exists, back.isHittable { back.tap() }
@@ -254,8 +260,13 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(reminder.waitForExistence(timeout: 5))
         if reminder.switches.firstMatch.exists { reminder.switches.firstMatch.tap() } else { reminder.tap() }
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
-        if allow.waitForExistence(timeout: 10) { allow.tap() }
-        expect("a reminder planned") { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Next reminder'")).firstMatch.exists }
+        let planned = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Next reminder'")).firstMatch
+        // iOS asks when it is ready to, and a tap too early doesn't count.
+        for _ in 0..<4 where !planned.exists {
+            if allow.waitForExistence(timeout: 10) { allow.tap() }
+            _ = planned.waitForExistence(timeout: 5)
+        }
+        expect("a reminder planned") { planned.exists }
         picture("keep-2-page")
 
         app.buttons["Save a backup"].tap()
@@ -270,7 +281,10 @@ final class KeyboardTests: XCTestCase {
         expect("the backup saved") { app.staticTexts["lastBackup"].exists }
 
         open("Macros", in: app, showing: app.buttons["New macro"])
-        kept.swipeLeft()
+        for _ in 0..<3 where !app.buttons["Delete"].firstMatch.exists {
+            kept.swipeLeft()
+            _ = app.buttons["Delete"].firstMatch.waitForExistence(timeout: 4)
+        }
         app.buttons["Delete"].firstMatch.tap()
         expect("the macro deleted") { !kept.exists }
 
@@ -599,6 +613,26 @@ final class KeyboardTests: XCTestCase {
         app.buttons["toolBox"].tap()
         press("b", in: app)
         expect("a letter in the app") { words().lowercased().hasSuffix("b") }
+    }
+
+    /// "Exact" types what was heard, with its ums and repeats, and another tone can still follow.
+    func testNoCleaning() {
+        let app = launch(["-typesAtOnce"])
+        let box = app.descendants(matching: .any)["demoBox"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 20))
+        box.tap()
+        let words = { (box.value as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        showSaywell(app)
+        app.buttons["tone-exact"].tap()
+        app.buttons["dictateMic"].tap()
+        expect("every word as it was heard") { words().lowercased().contains("um hey i cant come to the the meeting tonight sorry") }
+        picture("exact-1")
+        app.buttons["tone-formal"].tap()
+        expect("a formal message") { words() == self.formal }
+        app.buttons["tone-exact"].tap()
+        expect("the exact words again") { words().lowercased().contains("the the meeting") }
+        app.buttons["tone-clean"].tap()
+        expect("without the ums") { !words().lowercased().contains("um ") && !words().contains("the the") }
     }
 
     /// A copied message with several commands: each has a card, and all of them can go one after the other.

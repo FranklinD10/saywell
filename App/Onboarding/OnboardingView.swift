@@ -286,7 +286,7 @@ private struct WhatItDoesStep: View {
                 .animation(.easeInOut(duration: 0.3), value: tidied)
             }
             Spacer()
-            Label("Your voice never leaves your iPad.", systemImage: "lock.fill")
+            Label("Your voice stays on your iPad, unless you turn on online dictation.", systemImage: "lock.fill")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .padding(.bottom, 20)

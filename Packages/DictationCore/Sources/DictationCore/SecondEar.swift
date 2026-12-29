@@ -19,5 +19,8 @@ public enum SecondEar {
     /// How long to wait for it once the speaker is done, in seconds.
     public static func patience(for seconds: Double) -> Double { min(8, 2.5 + max(0, seconds) / 12) }
 
+    /// The same for the online engine, which has to get the recording first.
+    public static func onlinePatience(for seconds: Double) -> Double { min(14, 5 + max(0, seconds) / 8) }
+
     private static func count(_ text: String) -> Int { text.split(whereSeparator: \.isWhitespace).count }
 }

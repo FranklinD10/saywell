@@ -21,7 +21,7 @@ final class LiveSpeech {
     private var isOver = false
     private var transcript = LiveTranscript()
     private var fed = 0
-    /// The open engine, when that is the one in use. It reads the whole recording at the end.
+    /// The open engine or the online one, when that is in use. It reads the whole recording at the end.
     private var second: SecondReading?
 
     /// What has been heard so far.
@@ -57,8 +57,8 @@ final class LiveSpeech {
             // The app installed the model of the engine that was picked. Without it, the engine
             // Saywell starts out with does the work: a download could take minutes.
             let picked = SpeechEngine.current
-            let isReady = picked == .standard || picked == .cohere ? true : await picked.isReady()
-            let engine = isReady && picked != .cohere ? picked : .standard
+            let isReady = picked == .standard || picked.readsAfterwards ? true : await picked.isReady()
+            let engine = isReady && !picked.readsAfterwards ? picked : .standard
             let listener = try await engine.ready(isLive: true)
             guard !isOver, let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module])
             else { return }

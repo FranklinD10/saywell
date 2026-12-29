@@ -704,7 +704,7 @@ final class KeyboardViewController: UIInputViewController {
         link?.clearStartRequest()
         try? link?.keyboardSeen(at: .now)
         turn = send(.start)
-        Rewriter.getReady(for: waiting?.tone ?? tone)
+        if (waiting?.tone ?? tone) != .exact { Rewriter.getReady(for: waiting?.tone ?? tone) }
         show(words: "")
         mode = .waitingToRecord
     }
@@ -868,7 +868,7 @@ final class KeyboardViewController: UIInputViewController {
     /// answer is kept, so when that was all, it is there at once.
     private func workAhead(on words: String) {
         // Gemini only gets what was said in the end, and the open engine may yet hear other words.
-        guard canRewrite, !ready.hasGemini, SpeechEngine.current != .cohere, AppleAI.canWorkAhead,
+        guard canRewrite, !ready.hasGemini, !SpeechEngine.current.readsAfterwards, AppleAI.canWorkAhead,
             (3...CleanupPipeline.singleChunkWordLimit).contains(TextStats.words(words).count)
         else { return }
         if let ahead, LiveWords.isSame(ahead.words, words) { return }
@@ -879,7 +879,7 @@ final class KeyboardViewController: UIInputViewController {
         let order = understood.command?.order
         let picked = tone(askedFor: order)
         // Another tone is for the dictation that waits as well, which is put together at the end.
-        guard !heard.text.isEmpty, order != .scratch, order != .exactWords, !isField, waiting == nil || waiting?.tone == picked else { return }
+        guard !heard.text.isEmpty, order != .scratch, order != .exactWords, picked != .exact, !isField, waiting == nil || waiting?.tone == picked else { return }
         let work = Task { [weak self] in
             guard let self else { return }
             let quick = await self.quicklyTidied(heard.text).text
@@ -1000,7 +1000,7 @@ final class KeyboardViewController: UIInputViewController {
         let picked = isField ? Tone.clean : tone(askedFor: order)
         // With more said to a text that waits, another tone is for all of it.
         let changesAll = waiting.map { $0.tone != picked } ?? false
-        let isExact = order == .exactWords
+        let isExact = order == .exactWords || picked == .exact
         let asksAI = canRewrite && !isExact && !isField
         // With an AI to ask, the unclear words are left for it to settle.
         let doubts = asksAI ? heard.doubts : []
@@ -1066,6 +1066,7 @@ final class KeyboardViewController: UIInputViewController {
         if let waiting, self.waiting == waiting {
             var whole = waiting.adding(ready)
             if isExact { whole.text = whole.raw }
+            if picked == .exact { whole.tone = .exact }
             fillBox(with: whole)
         } else {
             putIn(ready)
@@ -1822,7 +1823,8 @@ final class KeyboardViewController: UIInputViewController {
         if let selected = textDocumentProxy.selectedText,
             !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
-            rewriteSelection(selected, style: picked.style ?? .fix)
+            // Selected words are already exact.
+            if picked != .exact { rewriteSelection(selected, style: picked.style ?? .fix) }
             return true
         }
         if writesHere, !box.isEmpty, last.map({ !box.before.hasSuffix($0.typed.text) }) ?? true {
@@ -1837,7 +1839,9 @@ final class KeyboardViewController: UIInputViewController {
         }
         last = dictation
         let words = dictation.words
-        if let known = words.made[picked.key] {
+        if picked == .exact {
+            change(to: words.raw, in: picked)
+        } else if let known = words.made[picked.key] {
             change(to: known, in: picked)
         } else if let style = picked.style {
             runRewrite(words.clean, style: style, isTone: true) { [weak self] result in self?.change(to: result, in: picked) }

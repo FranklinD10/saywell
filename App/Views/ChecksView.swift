@@ -103,8 +103,8 @@ struct ChecksView: View {
                     ? "Not on this device" : (hasEnglish == false ? "Ready, English downloads on first use" : "Ready")),
             Check(id: "Speech engine", isFine: true, detail: SpeechEngine.current.title),
             Check(
-                id: "In the keyboard", isFine: SpeechEngine.current != .cohere || secondReading?.hasPrefix("Too little") != true,
-                detail: SpeechEngine.current == .cohere ? secondReading ?? "Not used yet" : "The same engine"),
+                id: "In the keyboard", isFine: !SpeechEngine.current.readsAfterwards || secondReading.map { $0.hasPrefix("Works") } ?? true,
+                detail: SpeechEngine.current.readsAfterwards ? secondReading ?? "Not used yet" : "The same engine"),
             Check(id: "Words learned", isFine: true, detail: DictateLink.place.readVoice().learned.count.formatted()),
             Check(id: "Apple's AI", isFine: apple.isFine, detail: apple.detail),
             Check(

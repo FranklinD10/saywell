@@ -293,6 +293,7 @@ final class AppleTranscriber: Transcriber, @unchecked Sendable {
             await OpenSpeech.letGo()
             if let text, !text.isEmpty { return text }
         }
+        if SpeechEngine.current == .online, let text = try? await OnlineSpeech.transcribe(fileAt: url) { return text }
         guard SpeechTranscriber.isAvailable else { throw TranscriberError.speechUnsupported }
         return try await Self.transcribe(fileAt: url, with: SpeechEngine.current.ready(isLive: false))
     }

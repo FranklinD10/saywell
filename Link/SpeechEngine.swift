@@ -13,6 +13,8 @@ enum SpeechEngine: Hashable, Sendable {
     /// Cohere's open engine, once the app has downloaded it. Apple's quick one shows the words
     /// meanwhile.
     case cohere
+    /// Google's engine, online, for people who turned it on.
+    case online
 
     static let standard = SpeechEngine.apple("en-US", isQuick: true)
 
@@ -27,8 +29,13 @@ enum SpeechEngine: Hashable, Sendable {
         case .apple(let english, let isQuick): isQuick ? "quick:\(english)" : "apple:\(english)"
         case .accent(let english): "accent:\(english)"
         case .cohere: "open:cohere-nano"
+        case .online: "online:gemini"
         }
     }
+
+    /// Reads the whole recording once it is over. Apple's quick one shows the words meanwhile, and
+    /// they are typed when this one fails.
+    var readsAfterwards: Bool { self == .cohere || self == .online }
 
     init?(id: String) {
         let parts = id.split(separator: ":").map(String.init)
@@ -38,6 +45,7 @@ enum SpeechEngine: Hashable, Sendable {
         case "apple": self = .apple(parts[1], isQuick: false)
         case "accent": self = .accent(parts[1])
         case "open": self = .cohere
+        case "online": self = .online
         default: return nil
         }
     }
@@ -47,6 +55,7 @@ enum SpeechEngine: Hashable, Sendable {
         case .apple(let english, let isQuick): "Apple, " + (isQuick ? "quick " : "") + Self.name(of: english)
         case .accent(let english): "Apple for strong accents, " + Self.name(of: english)
         case .cohere: "Cohere"
+        case .online: "Gemini, online"
         }
     }
 
@@ -75,6 +84,7 @@ enum SpeechEngine: Hashable, Sendable {
         let locales = await DictationTranscriber.supportedLocales
         engines += englishes.filter { has($0, in: locales) }.map { SpeechEngine.accent($0) }
         if OpenSpeech.isInstalled { engines.append(.cohere) }
+        if OnlineSpeech.isOn, GeminiKey.read() != nil { engines.append(.online) }
         return engines
     }
 
@@ -89,6 +99,8 @@ enum SpeechEngine: Hashable, Sendable {
             installed = await DictationTranscriber.installedLocales
         case .cohere:
             return OpenSpeech.isInstalled
+        case .online:
+            return true
         }
         return installed.contains { $0.identifier(.bcp47) == english }
     }
@@ -120,7 +132,7 @@ enum SpeechEngine: Hashable, Sendable {
             return Listener(module: transcriber) { report in
                 for try await result in transcriber.results { await report(String(result.text.characters), result.isFinal) }
             }
-        case .cohere:
+        case .cohere, .online:
             return Self.standard.listener(isLive: isLive)
         }
     }
@@ -151,7 +163,7 @@ enum SpeechEngine: Hashable, Sendable {
     private var english: String {
         switch self {
         case .apple(let english, _), .accent(let english): english
-        case .cohere: "en-US"
+        case .cohere, .online: "en-US"
         }
     }
 

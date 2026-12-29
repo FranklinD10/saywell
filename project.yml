@@ -61,8 +61,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [saywell]
-        NSMicrophoneUsageDescription: Saywell records your voice to turn it into text. The recording stays on this device.
-        NSSpeechRecognitionUsageDescription: Saywell turns your speech into text on this device. Your voice is not sent anywhere.
+        NSMicrophoneUsageDescription: Saywell records your voice to turn it into text. The recording stays on this device, unless you turn on online dictation.
+        NSSpeechRecognitionUsageDescription: Saywell turns your speech into text on this device. Your voice is only sent online if you turn that on.
   SaywellKeyboard:
     type: app-extension
     platform: iOS
@@ -90,8 +90,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         DictateAppGroup: group.io.github.franklind10.saywell
         # The keyboard records and transcribes by itself.
-        NSMicrophoneUsageDescription: Saywell records your voice to turn it into text. The recording stays on this device.
-        NSSpeechRecognitionUsageDescription: Saywell turns your speech into text on this device. Your voice is not sent anywhere.
+        NSMicrophoneUsageDescription: Saywell records your voice to turn it into text. The recording stays on this device, unless you turn on online dictation.
+        NSSpeechRecognitionUsageDescription: Saywell turns your speech into text on this device. Your voice is only sent online if you turn that on.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController

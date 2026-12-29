@@ -58,17 +58,18 @@ import Testing
         #expect(VoiceMemory.settled("It is cold", doubts: doubts, by: "It is cold.") == "It is cold")
     }
 
-    /// The guard normally refuses a word that wasn't said.
+    /// The guard normally refuses a word that wasn't said, unless it sounds like the one that was.
     @Test func aSettledWordPassesTheGuard() async {
         struct Fixed: Cleaner {
             let name = "fixed"
-            func clean(_ raw: String, onPartial: @escaping @Sendable (String) -> Void) async throws -> String { "He called me last night." }
+            var answer = "He called me last night."
+            func clean(_ raw: String, onPartial: @escaping @Sendable (String) -> Void) async throws -> String { answer }
         }
         let raw = "he cold me last night"
         let with = await CleanupPipeline(cleaner: Fixed(), guardLevel: .strict, doubts: doubts).run(raw) { _ in }
         #expect(with.text == "He called me last night.")
-        let without = await CleanupPipeline(cleaner: Fixed(), guardLevel: .strict).run(raw) { _ in }
-        #expect(!without.text.contains("called"))
+        let without = await CleanupPipeline(cleaner: Fixed(answer: "He phoned me last night."), guardLevel: .strict).run(raw) { _ in }
+        #expect(!without.text.contains("phoned"))
     }
 }
 

@@ -140,6 +140,7 @@ final class VoiceModel {
 
     static let realEars: Ears = { file, engine, _ in
         if engine == .cohere { return try await OpenSpeech.transcribe(fileAt: file) }
+        if engine == .online { return try await OnlineSpeech.transcribe(fileAt: file) }
         let listener = engine.listener(isLive: false)
         try await SpeechEngine.install(listener)
         return try await AppleTranscriber.transcribe(fileAt: file, with: listener)
@@ -176,6 +177,8 @@ final class VoiceModel {
             await prepare(engine)
             var results: [(line: String, heard: String, seconds: Double)] = []
             for line in lines {
+                // Google takes thirty a minute for free.
+                if engine == .online, !isScripted, saved.heard[line.id]?[engine.id] == nil { try? await Task.sleep(for: .seconds(1.5)) }
                 var heard = await hear(line, with: engine)
                 if heard == nil { heard = await hear(line, with: engine) }
                 // One that fails twice on a line doesn't work here.
@@ -224,6 +227,18 @@ final class VoiceModel {
         await prepare(new)
         set(new)
         await relearn()
+    }
+
+    // MARK: The online engine
+
+    /// Has Google listen from now on, or this device again.
+    func listenOnline(_ isOn: Bool) async {
+        OnlineSpeech.isOn = isOn
+        if isOn {
+            if GeminiKey.read() != nil { await use(.online) }
+        } else if engine == .online {
+            await use(scores.compactMap { SpeechEngine(id: $0.engine) }.first { $0 != .online } ?? .standard)
+        }
     }
 
     // MARK: The open engine
@@ -295,6 +310,8 @@ final class VoiceModel {
         var results: [(line: String, heard: String)] = []
         for (index, line) in lines.enumerated() {
             progress = Progress(done: index, total: lines.count, what: "Learning your words")
+            // Old recordings only go online for the voice test.
+            if engine == .online, saved.heard[line.id]?[engine.id] == nil { continue }
             guard let heard = await hear(line, with: engine) else { continue }
             results.append((line.text, dictionary.correct(heard.text)))
         }

@@ -2,8 +2,8 @@ import AVFAudio
 import DictationCore
 import Foundation
 
-/// Reads a dictation again with the open engine once it is over, if the voice test picked that one
-/// and iOS gives this keyboard the memory for it. Whatever goes wrong here, the words Apple heard
+/// Reads a dictation again once it is over: with the online engine if the user turned that on, or with
+/// the open one if the voice test picked it and iOS gives this keyboard the memory for it. Whatever goes wrong here, the words Apple heard
 /// are typed instead.
 @MainActor
 final class SecondReading {
@@ -19,10 +19,12 @@ final class SecondReading {
     private let to: AVAudioFormat
     private var sound: [Int16] = []
     private var isTooLong = false
+    private let isOnline: Bool
 
     /// Nil when Apple's engine should do the work alone.
     init?(sampleRate: Double) {
-        guard Self.isWanted, Self.hasRoom,
+        let isOnline = SpeechEngine.current == .online
+        guard isOnline || (Self.isWanted && Self.hasRoom),
             let from = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true),
             let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Self.rate, channels: 1, interleaved: true),
             let converter = AVAudioConverter(from: from, to: to)
@@ -30,7 +32,12 @@ final class SecondReading {
         self.from = from
         self.to = to
         self.converter = converter
+        self.isOnline = isOnline
         converter.primeMethod = .none
+        if isOnline {
+            Task { await OnlineSpeech.connect() }
+            return
+        }
         Self.current = self
         // It loads while the user speaks.
         Self.load()
@@ -69,6 +76,7 @@ final class SecondReading {
             cancel()
             return nil
         }
+        if isOnline { return await textFromOnline() }
         let samples = sound.map { Float($0) / 32_768 }
         sound = []
         let started = Date.now
@@ -94,6 +102,21 @@ final class SecondReading {
         // If it wasn't ready in time, as happens the first time, it still gets ready for the next one.
         await Self.rest()
         return text
+    }
+
+    private func textFromOnline() async -> String? {
+        let samples = sound
+        sound = []
+        let started = Date.now
+        do {
+            let limit = SecondEar.onlinePatience(for: Double(samples.count) / Self.rate)
+            let text = try await withTimeLimit(.seconds(limit)) { try await OnlineSpeech.transcribe(samples) }
+            Self.report(String(format: "Works, %.1f seconds", Date.now.timeIntervalSince(started)))
+            return text
+        } catch {
+            Self.report("This iPad did it last time. \(Brain.message(for: error))")
+            return nil
+        }
     }
 
     /// The dictation was called off, or its words came from somewhere else.

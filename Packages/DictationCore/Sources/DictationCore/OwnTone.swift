@@ -36,7 +36,7 @@ public struct OwnTone: Codable, Hashable, Sendable, Identifiable {
     var example: (said: String, written: String)? { said.isEmpty || written.isEmpty ? nil : (said, written) }
 
     /// What the tone may add to a message without anyone saying it.
-    var ownWords: String { [name, how, added].joined(separator: "\n") }
+    var ownWords: String { [how, added].joined(separator: "\n") }
 
     /// What the example adds to the words that were said there. The rest of it is about something else.
     var added: String {

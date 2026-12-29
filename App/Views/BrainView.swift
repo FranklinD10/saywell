@@ -1,7 +1,7 @@
 import DictationCore
 import SwiftUI
 
-/// Chooses the AI that tidies what was said and changes its tone.
+/// Chooses who listens, and the AI that tidies what was said and changes its tone.
 struct BrainView: View {
     private enum Status: Equatable {
         case none, checking
@@ -9,7 +9,9 @@ struct BrainView: View {
         case problem(String)
     }
 
+    let voice: VoiceModel
     @State private var choice = Brain.choice
+    @State private var listensOnline = OnlineSpeech.isOn
     @State private var pasted = ""
     @State private var hasKey = GeminiKey.read() != nil
     @State private var model = Brain.geminiModel
@@ -30,9 +32,27 @@ struct BrainView: View {
             } footer: {
                 Text(about)
             }
+            Section {
+                Toggle("Gemini listens, online", isOn: $listensOnline).accessibilityIdentifier("listensOnline")
+                    .disabled(voice.progress != nil)
+                    .onChange(of: listensOnline) { _, on in Task { await voice.listenOnline(on) } }
+                if listensOnline, !hasKey {
+                    Text("Add your key below. Until then this iPad listens.").foregroundStyle(Theme.secondary)
+                }
+            } header: {
+                Text("Dictation")
+            } footer: {
+                Text("Google's newest speech engine, with nothing to download. Your recording and the words in your dictionary are sent to Google, and the voice test sends its 20 lines too. The free plan allows about 300 dictations a day, and Google may use what you send to improve its products. Without internet, this iPad listens.")
+            }
+            if choice == .gemini || listensOnline { keySection }
             if choice == .gemini {
-                keySection
                 Section {
+                    Picker("Model", selection: $model) {
+                        Text("Smart").tag(Gemini.defaultModel)
+                        Text("Fast").tag(Gemini.quickModel)
+                        if ![Gemini.defaultModel, Gemini.quickModel].contains(model) { Text(model).tag(model) }
+                    }
+                    .onChange(of: model) { _, picked in if picked == Gemini.tidyModel(picked) { Brain.geminiModel = picked } }
                     TextField(Gemini.defaultModel, text: $model)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -43,7 +63,7 @@ struct BrainView: View {
                 } header: {
                     Text("Gemini model")
                 } footer: {
-                    Text("Leave this as it is unless Google retires the model.")
+                    Text("Smart thinks for a moment and understands best. When its free limit is used up, Fast takes over by itself. The box is for another model, if Google retires these.")
                 }
             }
         }
@@ -59,7 +79,7 @@ struct BrainView: View {
                 ? "Private and free, and it works without internet."
                 : "Apple's AI is off on this iPad. Turn on Apple Intelligence in Settings, or pick Gemini. Until then the tones are hidden, and plain rules take out ums and repeats."
         case .gemini:
-            "The words you dictate are sent to Google to be tidied. Your recording never is. On Google's free plan, Google may use what you send to improve its products. If Gemini doesn't answer, Apple's AI is used."
+            "The words you dictate are sent to Google to be tidied. On Google's free plan, Google may use what you send to improve its products. If Gemini doesn't answer, Apple's AI is used."
         }
     }
 
@@ -72,6 +92,7 @@ struct BrainView: View {
                 Button("Remove key", role: .destructive) {
                     GeminiKey.save(nil)
                     hasKey = false
+                    if listensOnline { listensOnline = false }
                     status = .none
                 }
             } else {
@@ -104,14 +125,20 @@ struct BrainView: View {
         }
         pasted = ""
         hasKey = GeminiKey.save(key)
+        if hasKey, listensOnline { Task { await voice.listenOnline(true) } }
         if hasKey { check() } else { status = .problem("This iPad refused to save the key.") }
     }
 
     private func check() {
-        guard let gemini = Brain.geminiClient() else { return }
+        guard let key = GeminiKey.read() else { return }
+        let gemini = GeminiClient(key: key, model: Brain.geminiModel)
         status = .checking
         Task {
             do {
+                if listensOnline {
+                    // A second of silence: no words is the right answer.
+                    do { _ = try await OnlineSpeech.transcribe([Int16](repeating: 0, count: 16_000)) } catch Gemini.Problem.noAnswer {}
+                }
                 let answer = try await gemini.rewrite("hey can u send me the address pls", style: .formal)
                 status = .works(CleanupPrompt.sanitize(answer))
             } catch {
