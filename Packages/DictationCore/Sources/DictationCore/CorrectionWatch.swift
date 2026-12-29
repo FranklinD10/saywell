@@ -8,9 +8,13 @@ public struct CorrectionWatch: Sendable {
     private let swapped: [Mishearing]
     private let words: [String]
     /// The box as it last looked with this message still in it.
-    private var latest: String?
+    public private(set) var latest: String?
+    /// Whether the message was still whole when the box was last looked at.
+    private var isWhole = false
     /// The message was there and is gone: sent, or deleted.
     public private(set) var isOver = false
+    /// It went at once, as a message does when it is sent. One that is deleted goes bit by bit.
+    public private(set) var wasSent = false
 
     /// `heard` is what the transcriber made of it, and `swapped` what was corrected since.
     public init(typed: String, heard: String, swapped: [Mishearing]) {
@@ -30,9 +34,13 @@ public struct CorrectionWatch: Sendable {
         }
         if !words.isEmpty, Double(found) >= 0.6 * Double(words.count) {
             latest = box
+            isWhole = true
             isOver = false
         } else if latest != nil, box.allSatisfy(\.isWhitespace) {
             isOver = true
+            wasSent = isWhole
+        } else {
+            isWhole = false
         }
     }
 

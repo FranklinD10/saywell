@@ -1,13 +1,15 @@
 import Foundation
 
 /// What the user made and taught the app, in one file to keep in a safe place. No recordings, no
-/// history, no copied texts and no keys.
+/// copied texts and no keys.
 public struct Backup: Codable, Equatable, Sendable {
     public var madeAt: Date
     public var macros: [Macro]
     public var tones: [OwnTone]
     public var words: [DictionaryEntry]
     public var voice: VoiceMemory
+    /// The messages the app learned from. Backups from before 0.8 don't have them.
+    public var messages: MessageMemory?
     public var switches: [String: Bool]
     public var engine: String?
     /// The ones that came inside that copy of the app and were never changed. A newer copy may bring
@@ -16,13 +18,14 @@ public struct Backup: Codable, Equatable, Sendable {
 
     public init(
         madeAt: Date, macros: [Macro] = [], tones: [OwnTone] = [], words: [DictionaryEntry] = [], voice: VoiceMemory = VoiceMemory(),
-        switches: [String: Bool] = [:], engine: String? = nil, came: Set<UUID> = []
+        messages: MessageMemory? = nil, switches: [String: Bool] = [:], engine: String? = nil, came: Set<UUID> = []
     ) {
         self.madeAt = madeAt
         self.macros = macros
         self.tones = tones
         self.words = words
         self.voice = voice
+        self.messages = messages
         self.switches = switches
         self.engine = engine
         self.came = came

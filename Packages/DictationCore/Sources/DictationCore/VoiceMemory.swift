@@ -11,8 +11,11 @@ public struct Mishearing: Codable, Sendable, Equatable, Identifiable {
     /// How often `heard` came out and was right.
     public var right: Double
     /// Learned from a line that was read out, so there is no doubt about it. A change made to a
-    /// message may be a change of mind, so that has to happen twice.
+    /// message may be a change of mind, so once is only enough next to the same words.
     public var isCertain: Bool
+    /// The words it stood between when it was put right by hand: "he _ me". Files from before 0.8
+    /// don't have it.
+    public var near: [String]?
 
     public var id: String { Self.id(heard, meant) }
 
@@ -22,6 +25,19 @@ public struct Mishearing: Codable, Sendable, Equatable, Identifiable {
         self.times = times
         self.right = right
         self.isCertain = isCertain
+    }
+
+    /// How many of the words next to it now were there before too: 2 for both.
+    func sidesKnown(_ previous: String?, _ next: String?) -> Int {
+        let now = (previous ?? "", next ?? "")
+        return (near ?? []).map { place in
+            let parts = place.components(separatedBy: " _ ")
+            guard parts.count == 2 else { return 0 }
+            let (left, right) = (parts[0] == now.0, parts[1] == now.1)
+            // The start or the end of a sentence only tells something together with a word.
+            if left, right { return now.0.isEmpty && now.1.isEmpty ? 1 : 2 }
+            return (left && !now.0.isEmpty) || (right && !now.1.isEmpty) ? 1 : 0
+        }.max() ?? 0
     }
 
     static func id(_ heard: String, _ meant: String) -> String { plain(heard) + " > " + meant }
@@ -93,6 +109,7 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
     ) {
         let spoken = " " + TextStats.words(heard ?? typed).joined(separator: " ") + " "
         let inside = WordMatch(meant: typed, heard: now, isInside: true)
+        let message = now
         // Mostly rewritten or gone: that says nothing about how it was heard.
         guard inside.words > 0, inside.share >= 0.6 else { return }
         for change in inside.changes {
@@ -104,14 +121,27 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
             } else if spoken.contains(" " + TextStats.words(was).joined(separator: " ") + " "), Self.isMishearing(was, now),
                 !Self.isHalfDeleted(was, now, isWord: isWord)
             {
-                add(.init(meant: now, heard: was), isCertain: false)
+                add(.init(meant: now, heard: was), isCertain: false, near: Self.place(of: now, in: message))
             }
         }
         // What was left alone was probably right.
         cameOutRight(inside.right, weight: 0.2, others: known)
     }
 
-    private mutating func add(_ change: WordMatch.Change, isCertain: Bool) {
+    /// The words on both sides of `part`. nil when it isn't clear where it stands.
+    private static func place(of part: String, in text: String) -> String? {
+        let words = words(in: text)
+        let part = Mishearing.plain(part).split(separator: " ").map(String.init)
+        guard !part.isEmpty, words.count >= part.count else { return nil }
+        let starts = (0...words.count - part.count).filter { start in words[start..<start + part.count].map(\.plain) == part }
+        guard starts.count == 1, let start = starts.first else { return nil }
+        let end = start + part.count
+        let previous = start > 0 && !words[start - 1].endsSentence ? words[start - 1].plain : ""
+        let next = end < words.count && !words[end - 1].endsSentence ? words[end].plain : ""
+        return previous + " _ " + next
+    }
+
+    private mutating func add(_ change: WordMatch.Change, isCertain: Bool, near place: String? = nil) {
         let one = Mishearing(heard: change.heard, meant: change.meant, isCertain: isCertain)
         guard !one.heard.isEmpty, one.heard != one.meant, !forgotten.contains(one.id), !Self.isTooCommon(one.heard),
             !Self.isNumber(one.heard) || !Self.isNumber(one.meant)
@@ -121,8 +151,10 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         if let index = mishearings.firstIndex(where: { $0.id == one.id }) {
             mishearings[index].times += 1
             mishearings[index].isCertain = mishearings[index].isCertain || isCertain
+            if let place, mishearings[index].near?.contains(place) != true { mishearings[index].near = ((mishearings[index].near ?? []) + [place]).suffix(12) }
         } else {
             mishearings.append(one)
+            mishearings[mishearings.count - 1].near = place.map { [$0] }
             if mishearings.count > Self.limit { mishearings.removeFirst(mishearings.count - Self.limit) }
         }
     }
@@ -171,6 +203,7 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
                 all.mishearings[index].times += one.times
                 all.mishearings[index].right += one.right
                 all.mishearings[index].isCertain = all.mishearings[index].isCertain || one.isCertain
+                if let near = one.near { all.mishearings[index].near = Array(Set((all.mishearings[index].near ?? []) + near)).sorted() }
             } else {
                 all.mishearings.append(one)
             }
@@ -245,8 +278,7 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         let words = Self.words(in: text)
         var result = Corrected(text: text, best: text)
         var swaps: [(range: Range<String.Index>, with: String, isSure: Bool)] = []
-        let known = Dictionary(
-            grouping: mishearings.filter { $0.times > 0 && ($0.isCertain || $0.times >= 2 || !sense.isWord($0.heard)) }, by: \.heard)
+        let known = Dictionary(grouping: mishearings.filter { $0.times > 0 }, by: \.heard)
         guard !known.isEmpty else { return result }
         // Several words first, so "start load" goes before "load".
         let sizes = Set(known.keys.map { $0.split(separator: " ").count }).sorted(by: >)
@@ -261,7 +293,7 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
                 let last = words[index + size - 1]
                 let next = index + size < words.count && !last.endsSentence ? words[index + size].plain : nil
                 let judged = candidates.sorted { $0.times > $1.times }
-                    .map { (one: $0, verdict: Self.judge($0, previous: previous, next: next, sense: sense)) }
+                    .map { (one: $0, verdict: Self.verdict(on: $0, previous: previous, next: next, sense: sense)) }
                 guard let best = judged.first(where: { $0.verdict == .swap }) ?? judged.first(where: { $0.verdict != .leave }) else { continue }
                 let range = words[index].range.lowerBound..<last.range.upperBound
                 let isCapital = text[range].first?.isUppercase == true && (previous == nil || size > 1)
@@ -287,6 +319,16 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
             if swap.isSure { result.text.replaceSubrange(swap.range, with: swap.with) }
         }
         return result
+    }
+
+    /// Between the same words as before there is no question. What was put right only once is one
+    /// everywhere else.
+    private static func verdict(on one: Mishearing, previous: String?, next: String?, sense: WordSense) -> Verdict {
+        let verdict = judge(one, previous: previous, next: next, sense: sense)
+        let sides = one.right < one.times ? one.sidesKnown(previous, next) : 0
+        if sides == 2 { return .swap }
+        if one.isCertain || one.times >= 2 || !sense.isWord(one.heard) || verdict == .leave { return verdict }
+        return sides == 1 ? (verdict == .swap ? .swap : .doubt(isLikely: true)) : .doubt(isLikely: false)
     }
 
     /// Tuned on 128 sentences with 24 pairs of words that accents mix up: 1 wrong, 32 in doubt.
@@ -332,13 +374,13 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         return doubts.filter { has($0.meant) && !has($0.heard) }
     }
 
-    private struct Word {
+    struct Word {
         let plain: String
         let range: Range<String.Index>
         var endsSentence = false
     }
 
-    private static func words(in text: String) -> [Word] {
+    static func words(in text: String) -> [Word] {
         var result: [Word] = []
         var start: String.Index?
         func isPart(_ character: Character) -> Bool { character.isLetter || character.isNumber || character == "'" || character == "\u{2019}" }

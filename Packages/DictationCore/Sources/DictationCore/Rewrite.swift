@@ -78,8 +78,10 @@ public enum Rewrite {
         }
     }
 
-    /// `note` is for the model alone and stands outside the text.
-    public static func user(_ text: String, note: String? = nil) -> String { "<text>\n\(text)\n</text>" + (note.map { "\n" + $0 } ?? "") }
+    /// `note` and what stands `before` are for the model alone and stay outside the text.
+    public static func user(_ text: String, note: String? = nil, before: String? = nil) -> String {
+        (before.map { $0 + "\n\n" } ?? "") + "<text>\n\(text)\n</text>" + (note.map { "\n" + $0 } ?? "")
+    }
 
     private static let openings = [
         "sure", "here's", "here is", "certainly", "of course", "absolutely", "i've", "i have", "okay", "ok",

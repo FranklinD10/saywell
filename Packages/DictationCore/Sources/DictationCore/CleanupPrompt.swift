@@ -119,9 +119,9 @@ public enum CleanupPrompt {
         return messageInstructions + "\n\nExamples:\n\n" + shown
     }
 
-    /// `note` is for the model alone and stands outside the transcript.
-    public static func user(_ transcript: String, note: String? = nil) -> String {
-        "<transcript>\n\(transcript)\n</transcript>" + (note.map { "\n" + $0 } ?? "")
+    /// `note` and what stands `before` are for the model alone and stay outside the transcript.
+    public static func user(_ transcript: String, note: String? = nil, before: String? = nil) -> String {
+        (before.map { $0 + "\n\n" } ?? "") + "<transcript>\n\(transcript)\n</transcript>" + (note.map { "\n" + $0 } ?? "")
     }
 
     /// The instructions with the examples written out, for models that take one block of text.

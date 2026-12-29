@@ -137,12 +137,36 @@ import Testing
 
     // MARK: Corrections
 
-    @Test func aCorrectionCountsTheSecondTime() {
+    /// Next to the same word, once is enough. Elsewhere it is a question for the AI, until it happens again.
+    @Test func aCorrectionCountsAtOnceNextToTheSameWord() {
         var memory = VoiceMemory()
         memory.learn(typed: "Please make it former for me.", now: "Please make it formal for me.")
-        #expect(memory.correct("Make it former", sense: sense).text == "Make it former")
-        memory.learn(typed: "That is not former enough.", now: "That is not formal enough.")
         #expect(memory.correct("Make it former", sense: sense).text == "Make it formal")
+        let elsewhere = memory.correct("Send a former answer", sense: sense)
+        #expect(elsewhere.text == "Send a former answer")
+        #expect(elsewhere.best == "Send a former answer")
+        #expect(elsewhere.doubts == [.init(heard: "former", meant: "formal")])
+        #expect(memory.correct("Ask my former boss", sense: sense).doubts.isEmpty)
+        memory.learn(typed: "That is not former enough.", now: "That is not formal enough.")
+        #expect(memory.correct("Send a former answer", sense: sense).text == "Send a formal answer")
+        #expect(memory.correct("Ask my former boss", sense: sense).text == "Ask my former boss")
+    }
+
+    /// Put back once, the same words no longer settle it.
+    @Test func aWrongSwapNextToTheSameWordsIsUnlearned() {
+        var memory = VoiceMemory()
+        memory.learn(typed: "Please make it former for me.", now: "Please make it formal for me.")
+        let first = memory.correct("Make it former for me", sense: sense)
+        #expect(first.text == "Make it formal for me")
+        memory.learn(typed: first.text, now: "Make it former for me", swapped: first.swapped)
+        #expect(memory.correct("Make it former for me", sense: sense).text == "Make it former for me")
+    }
+
+    /// What the app saved before it knew about the words next to it.
+    @Test func olderFilesStillOpen() throws {
+        let old = #"{"mishearings":[{"heard":"former","meant":"formal","times":2,"right":0,"isCertain":false}],"forgotten":[]}"#
+        let memory = try JSONDecoder().decode(VoiceMemory.self, from: Data(old.utf8))
+        #expect(memory.correct("Send a former answer", sense: sense).text == "Send a formal answer")
     }
 
     /// "Ellen" isn't a word this keyboard knows, so nothing else could have been meant.

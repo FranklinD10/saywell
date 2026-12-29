@@ -240,6 +240,13 @@ public struct KeyboardLink: Sendable {
     private var clipsURL: URL { directory.appendingPathComponent("clips.json") }
     private var boxURL: URL { directory.appendingPathComponent("box.json") }
 
+    private var messagesURL: URL { directory.appendingPathComponent("messages.json") }
+
+    /// The messages that were sent, for as long as the user lets Saywell learn from them.
+    public func writeMessages(_ messages: MessageMemory) throws { try write(messages, to: messagesURL) }
+
+    public func readMessages() -> MessageMemory { read(MessageMemory.self, from: messagesURL) ?? MessageMemory() }
+
     public func writeMacros(_ macros: MacroList) throws { try write(macros, to: macrosURL) }
 
     public func readMacros() -> MacroList { read(MacroList.self, from: macrosURL) ?? MacroList() }

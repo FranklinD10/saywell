@@ -72,4 +72,62 @@ public enum SoundAlike {
     private static func weight(_ sounds: [Character]) -> Double {
         sounds.reduce(0) { $0 + ($1 == "a" ? 0.35 : 1) }
     }
+
+    // MARK: One word against thousands
+
+    /// The sounds of a word, ready to be compared quickly.
+    struct Code: Sendable {
+        let sounds: [UInt8]
+        let weight: Double
+
+        init(_ text: String) {
+            let found = SoundAlike.sounds(text)
+            sounds = found.map { min($0.asciiValue ?? 0, 127) }
+            weight = SoundAlike.weight(found)
+        }
+    }
+
+    private struct Costs: Sendable {
+        var swapped = [Double](repeating: 1, count: 128 * 128)
+        var inside = [Double](repeating: 0.8, count: 128)
+        var last = [Double](repeating: 0.5, count: 128)
+    }
+
+    private static let costs: Costs = {
+        var costs = Costs()
+        let sounds = (UInt8(48)..<123).map { (Int($0), Character(UnicodeScalar($0))) }.filter { $0.1.isLetter || $0.1.isNumber }
+        for (a, first) in sounds {
+            costs.inside[a] = leftOut(first, isLast: false)
+            costs.last[a] = leftOut(first, isLast: true)
+            for (b, second) in sounds { costs.swapped[a * 128 + b] = swapped(first, second) }
+        }
+        return costs
+    }()
+
+    /// The same as `score`, or 0 as soon as it is clear that it stays below `least`.
+    static func score(_ x: Code, _ y: Code, atLeast least: Double) -> Double {
+        guard !x.sounds.isEmpty, !y.sounds.isEmpty else { return 0 }
+        let (heaviest, costs) = (max(x.weight, y.weight), costs)
+        let most = (1 - least) * heaviest + 1e-9
+        func lost(_ sound: UInt8, _ isLast: Bool) -> Double { isLast ? costs.last[Int(sound)] : costs.inside[Int(sound)] }
+        let width = y.sounds.count
+        var above = [Double](repeating: 0, count: width + 1)
+        for j in 0..<width { above[j + 1] = above[j] + lost(y.sounds[j], j == width - 1) }
+        var row = above
+        for (i, first) in x.sounds.enumerated() {
+            let gone = lost(first, i == x.sounds.count - 1)
+            row[0] = above[0] + gone
+            var least = row[0]
+            for j in 0..<width {
+                let second = y.sounds[j]
+                let change = above[j] + costs.swapped[Int(first) * 128 + Int(second)]
+                row[j + 1] = min(change, min(above[j + 1] + gone, row[j] + lost(second, j == width - 1)))
+                least = min(least, row[j + 1])
+            }
+            if least > most { return 0 }
+            swap(&above, &row)
+        }
+        let score = 1 - above[width] / heaviest
+        return score >= least - 1e-9 ? score : 0
+    }
 }

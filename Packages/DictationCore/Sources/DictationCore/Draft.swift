@@ -14,10 +14,14 @@ public struct Draft: Sendable, Equatable {
     public var text: String
     /// What an AI made of these words before, by the key of the tone: going back to a tone takes no time.
     public var made: [String: String] = [:]
+    /// The words as the speech engine heard them, before any were put right. nil when they were typed.
+    public var heard: String?
 
     public init(
-        raw: String, said: String? = nil, clean: String, isTidied: Bool = true, swapped: [Mishearing] = [], tone: Tone = .clean, text: String
+        raw: String, said: String? = nil, clean: String, isTidied: Bool = true, swapped: [Mishearing] = [], tone: Tone = .clean, text: String,
+        heard: String? = nil
     ) {
+        self.heard = heard
         self.raw = raw
         self.said = said ?? raw
         self.clean = clean
@@ -35,6 +39,7 @@ public struct Draft: Sendable, Equatable {
     public func adding(_ next: Draft) -> Draft {
         Draft(
             raw: OneLine.joined(raw, next.raw), said: OneLine.joined(said, next.said), clean: OneLine.joined(clean, next.clean),
-            isTidied: isTidied && next.isTidied, swapped: swapped + next.swapped, tone: tone, text: OneLine.joined(text, next.text))
+            isTidied: isTidied && next.isTidied, swapped: swapped + next.swapped, tone: tone, text: OneLine.joined(text, next.text),
+            heard: heard.flatMap { first in next.heard.map { OneLine.joined(first, $0) } })
     }
 }
