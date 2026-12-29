@@ -95,6 +95,9 @@ final class KeyboardViewController: UIInputViewController {
     }
     /// The message is on its way into the app, and its Return comes a moment later.
     private var isSending = false { didSet { if isSending != oldValue { render() } } }
+    /// When the user was asked whether the command in the box should really go out. Changing the message
+    /// takes the question back.
+    private var asked: Date? { didSet { if (asked == nil) != (oldValue == nil) { showBox() } } }
     /// Whether iOS lets the keyboard read what other apps copied without asking the user each time.
     private var readsFreely = UserDefaults.standard.bool(forKey: "readsFreely")
     private var readingClipboard: Task<String?, Never>?
@@ -1127,8 +1130,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Every change of the box goes through here, so that it always shows what is in it.
     private func changeBox(_ change: (inout BoxText) -> Void) {
-        let hadText = !box.isEmpty
+        let (hadText, before) = (!box.isEmpty, box.text)
         change(&box)
+        if box.text != before { asked = nil }
         if hadText, box.isEmpty { emptiedAt = .now }
         for answer in box.takeAnswers() { remember(answer) }
         showBox()
@@ -1136,7 +1140,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func showBox() {
         guard writesHere else { return }
-        let main: WritingBoxView.Main = !box.blanks.isEmpty ? .next : (seen.returnFinishes ? .send : .put)
+        let main: WritingBoxView.Main = !box.blanks.isEmpty ? .next : (asked != nil ? .sure : (seen.returnFinishes ? .send : .put))
         boxView.content = .init(box: box, main: main, isWorking: rewriting != nil)
     }
 
@@ -1214,9 +1218,23 @@ final class KeyboardViewController: UIInputViewController {
         mode = .notice("Fill in \(blank.name) first, or delete it.")
     }
 
+    /// Whether the message may go out now. Some commands want a second tap, and not one that belongs to
+    /// the first.
+    private func isSure() -> Bool {
+        var rest = box
+        guard let command = MacroShelf.read().asksFirst(before: rest.takeMessage(byLine: needsOneLine)) else { return true }
+        if let asked, Date.now.timeIntervalSince(asked) > 0.6 {
+            self.asked = nil
+            return true
+        }
+        if asked == nil { asked = .now }
+        mode = .notice("Tap again to send \(command).")
+        return false
+    }
+
     /// Types the message into the app, and presses Return there if it is to be sent.
     private func deliver(sends: Bool) {
-        guard box.text.contains(where: { !$0.isWhitespace }) else { return }
+        guard box.text.contains(where: { !$0.isWhitespace }), !sends || isSure() else { return }
         followCorrections()
         learnFromCorrections()
         let whole = box
@@ -1537,7 +1555,7 @@ final class KeyboardViewController: UIInputViewController {
             let picked = macroGroup == 0 ? nil : groups[macroGroup - 1]
             cards.content = .init(
                 title: "Macros",
-                cards: macros.macros.filter { picked == nil || $0.group == picked }.map { .init(id: $0.id, title: $0.name, text: $0.parts.text) },
+                cards: macros.macros.filter { picked == nil || $0.group == picked }.map { .init(id: $0.id, title: $0.name, text: $0.parts.text, note: $0.note ?? "") },
                 empty: "No macros yet. Make them in the Saywell app, under Settings, Macros.",
                 groups: groups.count < 2 ? [] : ["All"] + groups.map { $0.isEmpty ? "Other" : $0 }, group: macroGroup,
                 action: writesHere && !box.isEmpty ? "Save this text" : nil)

@@ -400,6 +400,25 @@ final class KeyboardTests: XCTestCase {
         app.buttons["boxMain"].tap()
         expect("the second of them sent") { sent.label.contains("[/second 17]") && self.shown(app).isEmpty }
 
+        // One that can't be undone wants a second tap, and after a change it asks again.
+        macros.tap()
+        XCTAssertTrue(app.staticTexts["Check the ID first."].waitForExistence(timeout: 5), "The note isn't on its card")
+        picture("macro-4-note")
+        app.staticTexts["Reset"].tap()
+        XCTAssertTrue(app.buttons["17"].waitForExistence(timeout: 5), "The last ID isn't offered for the third time")
+        app.buttons["17"].tap()
+        app.buttons["boxMain"].tap()
+        expect("a question first") { app.buttons["boxMain"].label == "Sure?" }
+        picture("macro-5-sure")
+        press("8", in: app)
+        expect("the question taken back") { self.shown(app) == "/reset 178" && app.buttons["boxMain"].label == "Send" }
+        app.buttons["boxMain"].tap()
+        expect("the question again") { app.buttons["boxMain"].label == "Sure?" }
+        XCTAssertFalse(sent.label.contains("/reset"), "It went out at the first tap")
+        RunLoop.current.run(until: Date.now + 1)
+        app.buttons["boxMain"].tap()
+        expect("the command sent after the second tap") { sent.label.contains("[/reset 178]") }
+
         // A message can become a macro.
         for letter in ["o", "k"] { press(letter, in: app) }
         macros.tap()

@@ -30,6 +30,21 @@ import Testing
         #expect(mine.map(\.how) == ["Better.", "Mine now."])
     }
 
+    @Test func oneThatIsNoLongerSuppliedGoesUnlessTheUserChangedIt() {
+        var (taken, mine): ([OwnTone], [OwnTone]) = ([], [tone(9)])
+        _ = Supplied.add([tone(1), tone(2), tone(3)], taken: &taken, to: &mine)
+        mine[2].how = "Mine now."
+        // A copy without any leaves everything as it is.
+        let nothing = Supplied.add([], taken: &taken, to: &mine)
+        #expect(!nothing)
+        #expect(mine.count == 4)
+        let fewer = Supplied.add([tone(3)], taken: &taken, to: &mine)
+        #expect(fewer)
+        #expect(mine == [tone(9), tone(2, "Mine now."), tone(3)])
+        let again = Supplied.add([tone(3)], taken: &taken, to: &mine)
+        #expect(!again)
+    }
+
     @Test func oneThatDoesNotFitWaitsForRoom() {
         var (taken, mine): ([OwnTone], [OwnTone]) = ([], (1...6).map { tone($0) })
         let new5 = Supplied.add([tone(7)], taken: &taken, to: &mine, most: 6)

@@ -6,6 +6,8 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         let id: UUID
         var title = ""
         var text: String
+        /// What to know before choosing it.
+        var note = ""
         var isPinned = false
     }
 
@@ -142,7 +144,8 @@ final class CardPanel: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     ) -> CGSize {
         let width = max(grid.bounds.width - 20, 100)
         let columns = max(1, (width / 300).rounded(.down))
-        return CGSize(width: ((width - 8 * (columns - 1)) / columns).rounded(.down), height: 64)
+        let height: CGFloat = content.cards.contains { !$0.note.isEmpty } ? 88 : 64
+        return CGSize(width: ((width - 8 * (columns - 1)) / columns).rounded(.down), height: height)
     }
 }
 
@@ -151,6 +154,7 @@ private final class CardCell: UICollectionViewCell {
     var onDelete: () -> Void = {}
     private let title = UILabel()
     private let text = UILabel()
+    private let note = UILabel()
     private let pin = UIButton(type: .system)
     private let trash = UIButton(type: .system)
 
@@ -163,6 +167,10 @@ private final class CardCell: UICollectionViewCell {
         text.textColor = .label
         text.accessibilityIdentifier = "cardText"
         title.accessibilityIdentifier = "cardTitle"
+        note.font = .systemFont(ofSize: 12.5, weight: .medium)
+        note.textColor = .label
+        note.numberOfLines = 2
+        note.accessibilityIdentifier = "cardNote"
         for (button, label, id) in [(pin, "Pin", "cardPin"), (trash, "Delete", "cardDelete")] {
             button.tintColor = .secondaryLabel
             button.accessibilityLabel = label
@@ -172,7 +180,7 @@ private final class CardCell: UICollectionViewCell {
         trash.setImage(Self.symbol("trash"), for: .normal)
         pin.addAction(UIAction { [weak self] _ in self?.onPin() }, for: .touchUpInside)
         trash.addAction(UIAction { [weak self] _ in self?.onDelete() }, for: .touchUpInside)
-        let words = UIStackView(arrangedSubviews: [title, text])
+        let words = UIStackView(arrangedSubviews: [title, text, note])
         words.axis = .vertical
         words.spacing = 1
         words.isUserInteractionEnabled = false
@@ -203,7 +211,9 @@ private final class CardCell: UICollectionViewCell {
         text.text = String(card.text.prefix(240)).replacingOccurrences(of: "\n", with: " ")
         text.font = .systemFont(ofSize: card.title.isEmpty ? 15 : 13.5)
         text.textColor = card.title.isEmpty ? .label : .secondaryLabel
-        text.numberOfLines = card.title.isEmpty ? 3 : 2
+        text.numberOfLines = card.title.isEmpty ? 3 : (card.note.isEmpty ? 2 : 1)
+        note.text = card.note
+        note.isHidden = card.note.isEmpty
         pin.isHidden = !canChange
         trash.isHidden = !canChange
         pin.setImage(Self.symbol(card.isPinned ? "pin.fill" : "pin"), for: .normal)

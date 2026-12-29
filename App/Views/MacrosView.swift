@@ -148,6 +148,21 @@ private struct MacroEditor: View {
                 } footer: {
                     Text("Groups are the buttons above the macros on the keyboard. You can leave this empty.")
                 }
+                Section {
+                    TextField("What to check before you use it", text: Binding(get: { macro.note ?? "" }, set: { macro.note = $0 }), axis: .vertical)
+                        .accessibilityIdentifier("macroNote")
+                    if !macro.commands.isEmpty {
+                        Toggle("Ask before sending", isOn: Binding(get: { macro.asksFirst == true }, set: { macro.asksFirst = $0 }))
+                    }
+                } header: {
+                    Text("Note")
+                } footer: {
+                    Text(
+                        macro.commands.isEmpty
+                            ? "The note is shown on its card. You can leave this empty."
+                            : "The note is shown on its card. With Ask before sending, the keyboard wants a second tap on Send."
+                    )
+                }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)

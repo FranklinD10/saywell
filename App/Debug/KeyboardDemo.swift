@@ -37,6 +37,7 @@
             Macro(name: "Mute", text: "/mute {player ID} {minutes: 30 | 60 | 120} {reason: spam | insults}", group: "Commands"),
             Macro(name: "Check", text: "/check {player ID}", group: "Commands"),
             Macro(name: "Both", text: "/first {player ID}\n/second {player ID}", group: "Commands"),
+            Macro(name: "Reset", text: "/reset {player ID}", group: "Commands", note: "Check the ID first.", asksFirst: true),
         ]
 
         /// Fetches the open engine and has it read the sentence the script put in the shared folder.

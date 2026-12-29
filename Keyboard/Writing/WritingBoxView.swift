@@ -12,6 +12,8 @@ final class WritingBoxView: UIView {
         case next
         /// Puts the message in the app and presses Return there.
         case send
+        /// Wants a second tap, as the command can't easily be undone.
+        case sure
         /// Only puts it in the app.
         case put
     }
@@ -250,12 +252,14 @@ final class WritingBoxView: UIView {
         let (title, symbol) = switch content.main {
         case .next: ("Next", "arrow.right.to.line")
         case .send: ("Send", "paperplane.fill")
+        case .sure: ("Sure?", "exclamationmark.triangle.fill")
         case .put: ("Put it in", "text.insert")
         }
         if mainButton.accessibilityLabel != title || mainButton.configuration?.title == nil {
             setTitle(title, on: mainButton)
             mainButton.configuration?.image = UIImage(systemName: symbol)
             mainButton.accessibilityLabel = title
+            mainButton.configuration?.baseBackgroundColor = content.main == .sure ? .systemOrange : accent
         }
         let hidesPut = bounds.width < 600 || content.main == .put
         if putButton.isHidden != hidesPut { putButton.isHidden = hidesPut }

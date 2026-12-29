@@ -9,15 +9,31 @@ public struct Macro: Codable, Equatable, Identifiable, Sendable {
     public var text: String
     /// The heading it is found under. Empty for none.
     public var group: String
+    /// What to know before using it, such as what has to be checked. Shown on its card.
+    public var note: String?
+    /// Send wants a second tap before its command goes out. For what can't easily be undone.
+    public var asksFirst: Bool?
 
     public static let longestName = 40
+    public static let longestNote = 200
     public static let longest = 4000
 
-    public init(id: UUID = UUID(), name: String = "", text: String = "", group: String = "") {
+    public init(id: UUID = UUID(), name: String = "", text: String = "", group: String = "", note: String? = nil, asksFirst: Bool? = nil) {
         self.id = id
         self.name = name
         self.text = text
         self.group = group
+        self.note = note
+        self.asksFirst = asksFirst
+    }
+
+    /// The commands in it, such as "/help".
+    public var commands: [String] { text.split(whereSeparator: \.isNewline).compactMap(Self.command) }
+
+    /// The command a line starts with. nil when it is an ordinary message.
+    static func command(_ line: some StringProtocol) -> String? {
+        guard let word = line.split(whereSeparator: \.isWhitespace).first, word.count > 1, word.first == "/" else { return nil }
+        return word.lowercased()
     }
 
     /// Fit to be kept: without stray spaces, and with a name. nil while there is no text.
@@ -28,6 +44,9 @@ public struct Macro: Codable, Equatable, Identifiable, Sendable {
         ready.name = String(OneLine.flatten(name).prefix(Self.longestName))
         if ready.name.isEmpty { ready.name = Self.name(for: ready.parts.text) }
         ready.group = String(OneLine.flatten(group).prefix(Self.longestName))
+        let note = String(OneLine.flatten(note ?? "").prefix(Self.longestNote))
+        ready.note = note.isEmpty ? nil : note
+        if ready.asksFirst != true || ready.commands.isEmpty { ready.asksFirst = nil }
         return ready
     }
 
@@ -97,6 +116,13 @@ public struct MacroList: Codable, Equatable, Sendable {
     /// Adds what came with the app. True when there was something new. A corrected one takes the
     /// place of the one before, unless the user changed that.
     public mutating func take(_ supplied: [Macro]) -> Bool { Supplied.add(supplied, taken: &taken, to: &macros) }
+
+    /// The command of a line, when one of the macros says it has to be asked about first. It counts
+    /// for that command however it got into the message.
+    public func asksFirst(before line: String) -> String? {
+        guard let command = Macro.command(line) else { return nil }
+        return macros.contains { $0.asksFirst == true && $0.commands.contains(command) } ? command : nil
+    }
 
     /// The headings, in the order they first appear.
     public var groups: [String] {

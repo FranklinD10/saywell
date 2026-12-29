@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.6.0"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "0.6.1"
+    CURRENT_PROJECT_VERSION: "7"
     # iPhone and iPad.
     TARGETED_DEVICE_FAMILY: "1,2"
     # Never change this: an iPad treats a new ID as a different app.

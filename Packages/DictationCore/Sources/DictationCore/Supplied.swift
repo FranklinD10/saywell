@@ -13,7 +13,8 @@ public struct Supplied: Codable, Sendable, Equatable {
 
     /// Puts what came with the app into the user's list. True when there was something new. A corrected
     /// one takes the place of the one before, unless the user changed that. One the user deleted stays
-    /// away, which is what `taken` is for. One that doesn't fit in any more waits for room.
+    /// away, which is what `taken` is for. One that doesn't fit in any more waits for room. One that a
+    /// newer copy no longer brings is taken out, unless the user changed it.
     public static func add<Item: Identifiable & Equatable>(
         _ supplied: [Item], taken: inout [Item], to list: inout [Item], most: Int = .max
     ) -> Bool {
@@ -30,6 +31,14 @@ public struct Supplied: Codable, Sendable, Equatable {
                 if list[index] == before { list[index] = one }
             } else if before == nil {
                 list.append(one)
+            }
+        }
+        // A copy that brings nothing at all says nothing about the ones before.
+        if !supplied.isEmpty {
+            for old in taken where !supplied.contains(where: { $0.id == old.id }) {
+                isNew = true
+                taken.removeAll { $0.id == old.id }
+                list.removeAll { $0 == old }
             }
         }
         return isNew
