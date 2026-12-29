@@ -80,11 +80,12 @@ enum Rewriter {
                 note = Brain.message(for: error)
             }
         }
-        if !Task.isCancelled, AppleRewriter.isAvailable,
-            let answer = try? await limited(to: note == nil ? timeLimit : .seconds(5), { try await AppleRewriter.answer(to: text, notes: notes, style: style) }),
-            let result = fit(answer)
-        {
-            return .done(result, note: note.map { $0 + " Used Apple's AI instead." })
+        // A small model can take something over from the messages it is shown. Then it doesn't fit, and it
+        // gets a second try without them. The same question again costs nothing.
+        for notes in [notes, AskNotes(doubts: notes.doubts)] where !Task.isCancelled && AppleRewriter.isAvailable {
+            guard let answer = try? await limited(to: note == nil ? timeLimit : .seconds(5), { try await AppleRewriter.answer(to: text, notes: notes, style: style) })
+            else { break }
+            if let result = fit(answer) { return .done(result, note: note.map { $0 + " Used Apple's AI instead." }) }
         }
         return .failed(note ?? "The AI couldn't change that.")
     }

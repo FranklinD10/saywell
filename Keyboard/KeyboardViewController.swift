@@ -1920,7 +1920,9 @@ final class KeyboardViewController: UIInputViewController {
             return true
         }
         if writesHere, !box.isEmpty, last.map({ !box.before.hasSuffix($0.typed.text) }) ?? true {
-            // It was typed or corrected by hand.
+            // It was typed or corrected by hand, and that is worth learning before the tone changes it all.
+            followCorrections()
+            learnFromCorrections()
             changeBox { $0.select(.max, .max) }
             last = (Draft(raw: box.text, clean: box.text, isTidied: false, text: box.text), TypedText(box.text))
         }

@@ -85,7 +85,7 @@ public struct SpokenMacro: Equatable, Sendable {
         numbers.removeAll { number in
             open.contains { blank in
                 let labels = labels(of: blank)
-                let isMeant = number.before.contains(where: labels.contains) || number.after.map(labels.contains) == true
+                let isMeant = number.before.contains(where: labels.contains) || number.after.map { units.contains($0) && labels.contains($0) } == true
                 return isOpen(blank) && isMeant && fill(blank, with: number)
             }
         }
@@ -133,6 +133,8 @@ public struct SpokenMacro: Equatable, Sendable {
         return found
     }
 
+    /// What stands behind its number: "30 minutes", but "player 12".
+    private static let units: Set<String> = ["minute", "min", "hour", "day", "week", "month", "second"]
     private static let tens: Set<String> = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand"]
     private static func singular(_ word: String) -> String { word.count > 3 && word.hasSuffix("s") ? String(word.dropLast()) : word }
 }

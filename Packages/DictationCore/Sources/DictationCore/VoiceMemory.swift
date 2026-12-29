@@ -111,7 +111,7 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
         let inside = WordMatch(meant: typed, heard: now, isInside: true)
         let message = now
         // Mostly rewritten or gone: that says nothing about how it was heard.
-        guard inside.words > 0, inside.share >= 0.6 else { return }
+        guard inside.words > 0, inside.share >= CorrectionWatch.least(of: inside.words) else { return }
         for change in inside.changes {
             // Seen from the message: `meant` is what was typed, `heard` is what stands there now.
             let (was, now) = (change.meant, change.heard)
@@ -121,7 +121,11 @@ public struct VoiceMemory: Codable, Sendable, Equatable {
             } else if spoken.contains(" " + TextStats.words(was).joined(separator: " ") + " "), Self.isMishearing(was, now),
                 !Self.isHalfDeleted(was, now, isWord: isWord)
             {
-                add(.init(meant: now, heard: was), isCertain: false, near: Self.place(of: now, in: message))
+                let place = Self.place(of: now, in: message)
+                // At the start of a sentence every word has a capital, so that says nothing about this one.
+                let isOnlyFirst = place?.hasPrefix(" _ ") == true && was.first?.isUppercase == true && isWord(now.lowercased())
+                let meant = isOnlyFirst ? now.prefix(1).lowercased() + now.dropFirst() : now
+                add(.init(meant: meant, heard: was), isCertain: false, near: place)
             }
         }
         // What was left alone was probably right.

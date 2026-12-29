@@ -24,6 +24,9 @@ public struct CorrectionWatch: Sendable {
         words = TextStats.words(typed)
     }
 
+    /// How much of a message has to be left to call it the same one. Of two words one may be wrong.
+    static func least(of words: Int) -> Double { words == 2 ? 0.5 : 0.6 }
+
     /// Called whenever the box changes, with the part of it around the cursor.
     public mutating func look(at box: String) {
         var there = TextStats.words(box).reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
@@ -32,7 +35,7 @@ public struct CorrectionWatch: Sendable {
             there[word]! -= 1
             found += 1
         }
-        if !words.isEmpty, Double(found) >= 0.6 * Double(words.count) {
+        if !words.isEmpty, Double(found) >= Self.least(of: words.count) * Double(words.count) {
             latest = box
             isWhole = true
             isOver = false

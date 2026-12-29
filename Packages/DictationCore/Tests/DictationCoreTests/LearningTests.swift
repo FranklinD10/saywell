@@ -146,7 +146,7 @@ import Testing
 
     /// The macros are in somebody's own words too, so they count from the first day.
     @Test func macrosCountFromDayOne() {
-        let texts = ["I am still looking into it.", "Kwaku is at the garage.", "Thank you for the report.", "Please send the video.", "Have a nice day."]
+        let texts = ["I am still looking into it.", "Ask Kwaku at the garage.", "Thank you for the report.", "Please send the video.", "Have a nice day."]
         let own = OwnLanguage(MessageMemory(), texts: texts)
         #expect(own.doubts(in: "I am steel waiting", sense: .none).map(\.meant) == ["still"])
         #expect(own.names == ["Kwaku"])
@@ -169,6 +169,21 @@ import Testing
         var deleted = CorrectionWatch(typed: "See you at the shop", heard: "see you at the shop", swapped: [])
         for box in ["See you at the shop", "See you at the", "See you", "", ""] { deleted.look(at: box) }
         #expect(deleted.isOver && !deleted.wasSent)
+    }
+
+    /// Half of a message of two words may be wrong.
+    @Test func twoWordsAreEnoughToLearnFrom() {
+        var watch = CorrectionWatch(typed: "Cold him", heard: "cold him", swapped: [])
+        for box in ["Cold him", " him", "Called him"] { watch.look(at: box) }
+        var memory = VoiceMemory()
+        let didLearn = watch.teach(&memory)
+        #expect(didLearn && memory.learned.map(\.id) == ["cold > called"])
+        #expect(memory.correct("I cold him. Cold him.", sense: .none).text == "I called him. Called him.")
+        var other = CorrectionWatch(typed: "See you", heard: "see you", swapped: [])
+        for box in ["See you", "Thank you"] { other.look(at: box) }
+        var nothing = VoiceMemory()
+        _ = other.teach(&nothing)
+        #expect(nothing.learned.isEmpty)
     }
 
     // MARK: Kept and put back
